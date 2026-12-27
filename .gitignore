@@ -1,0 +1,15 @@
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild*/
+/Online/
+/[Ll]ogs/
+/UserSettings/
+/.vs/
+/.idea/
+*.csproj
+*.sln
+*.pdb
+*.user
+*.keystore
+.env

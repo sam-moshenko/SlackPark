@@ -1,0 +1,171 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static UnityEngine.Vector3;
+public partial class Park {
+ bool prone,returning,reverseW;
+ int fallDir,backMode;
+ float fallSpeed,chill,hook;
+ const float Tip=.84f,Recover=.49f;
+ bool crook=>doubleK>=.9999f;
+ bool aligned=>Abs(Sin(turn*Deg2Rad))<.0001f;
+ void BackLegs(int mode){
+  if(mode==2&&!Room(Round(turn/180)*180,-.60f,1.31f)){StopPose("Мало места");return;}
+  backMode=mode;
+ }
+ int recovery=2;
+ float stroke,sideReach;
+ float Exposure=>Abs(Sin(turn*Deg2Rad));
+ void ReturnFromTorso(){
+  prone=false;returning=true;fallDir=0;
+  bool feet=line.Unloaded;
+  stance=feet?0:recovery;
+  if(stance==1&&Abs(Sin(turn*Deg2Rad))>.22f)stance=2;
+  if(stance==2)seatHeading=turn;
+  if(stance==1){turn=Round(turn/180)*180;rear=RearLeg();ClearCrook();}
+  if(!feet)StopPose(stance==1?"В нидроп":"В сит");
+ }
+ int rear=-1;
+ float legAngle=10;
+ int RearLeg()=> (flipped?1:-1)*(Cos(turn*Deg2Rad)<0?-1:1);
+ bool Crosswise=>Abs(Sin(turn*Deg2Rad))>.98f;
+ float doubleK,releaseW,pivot;
+ void ClearCrook(){reverseW=false;doubleK=releaseW=0;pivot=turn;}
+ void CrookMotion(int key,float horizontal,float dt){
+  if(!aligned&&!crook)return;
+  if(key==0)reverseW=crook;
+  if(aligned&&Bed==0&&knee>.85f&&fallDir==0){
+   if(doubleK==0)pivot=turn;
+   float speed=Abs(pitch)>=Tip?-2.65f:key==0?0:key<0||reverseW?-1.35f:1.35f;
+   doubleK=Clamp01(doubleK+speed*dt);
+  }
+  releaseW=Sin(PI*doubleK);
+  if(!crook||Bed>0||fallDir!=0)return;
+  // The planted knees stay on the same world edge. Only turn towards them.
+  int sense=swap*Cos(pivot*Deg2Rad)>0?-1:1;
+  float progress=(turn-pivot)*sense;
+  float next=Clamp(progress+horizontal*sense*dt*124,0,180);
+  if(progress<90&&next>=90||progress>90&&next<=90)next=90;
+  if(horizontal!=0&&next==progress)StopPose("Упор");
+  turn=pivot+sense*next;
+  if(aligned)rear=RearLeg();
+ }
+ float lay,seat,swap,knee,blocked;
+ float Bed=>Abs(lay);
+ float Fold=>seat*SmoothStep(0,1,InverseLerp(.48f,1.56f,pitch));
+ string PositionName=>Bed>.42f?(lay>0?"Чест":backMode==2?"Чилл":backMode==1?"Бэк · зацеп":"Бэк"):Fold>.4f?"Складка":seat>.5f?"Сит":crook?(Crosswise?"Double kneedrop":$"Crook {Abs(turn-pivot):0}°"):doubleK>0?$"В крук {doubleK*90:0}°":knee>.5f?"Нидроп":"На стропе";
+ void ResetPose(){fallDir=backMode=0;returning=false;fallSpeed=chill=hook=0;pivot=turn=0;rear=-1;legAngle=10;ClearCrook();prone=false;stroke=sideReach=0;lay=seat=knee=blocked=0;swap=1;}
+ string stopText="Упор";
+ void StopPose(string reason="Упор"){blocked=.85f;stopText=reason;}
+ bool Room(float heading,float from,float to){
+  // Project the whole pose onto the line, keeping clear of posts and opponent.
+  float cap=line.level>0&&!line.knocked?line.buddyAt-.49f:line.length-.21f;
+  float c=Cos(heading*Deg2Rad);
+  return line.s+Min(c*from,c*to)>.21f && line.s+Max(c*from,c*to)<cap;
+ }
+ // A seated turn sweeps both lower legs and shoes past the rising tape.
+ bool ClearSeat(float heading){
+  if(!Room(heading,-.18f,1.05f))return false;
+  var rotation=Quaternion.Euler(0,heading,0);
+  for(int sign=-1;sign<=1;sign+=2){
+   for(int i=1;i<=9;i++){
+    float t=i/9f;
+    var sample=pos+rotation*new Vector3(sign*Lerp(.102f,.157f,t),.142f+.065f*Sin(PI*t),.92f*t);
+    Vector3 surface=line.Surface(sample.z-line.z);
+    if(Abs(sample.x-surface.x)<.116f&&sample.y-surface.y<.105f)return false;
+   }
+  }
+  return true;
+ }
+ void Direct(float horizontal,int key,float dt){
+  blocked=Max(0,blocked-dt);
+  if(stance==1){
+   CrookMotion(key,horizontal,dt);
+   horizontal=0;key=0;
+  }
+  float next=turn+horizontal*Min(dt*115,5f);
+  float facing=Sin(next*Deg2Rad);
+  bool drop=stance==1||knee>.02f;
+  bool seated=stance==2||seat>.02f;
+  bool fixedPose=fallDir!=0||returning||Bed>.01f||foot!=0||key!=0;
+  if(horizontal!=0){
+   if(fixedPose || drop&&Abs(next)>13 ||
+      seated&&(!ClearSeat(next)||
+       Abs(DeltaAngle(seatHeading,next))>18)){
+    StopPose();
+   }else{
+    if(Abs(facing)>.055f&&flipped!=(facing>0)){
+     StopPose("Смени шаг");next=turn;
+    }
+    turn=DeltaAngle(0,next);
+   }
+  }
+  float goal=flipped?-1:1;
+  swap=MoveTowards(swap,goal,dt*5.6f);
+  // Once the centre passes the support, the fall runs to contact even if input reverses.
+  if(!returning&&fallDir==0&&Abs(pitch)>=Tip&&foot==0&&doubleK==0&&seat*Max(0,pitch)==0&&!(stance==2&&pitch>0)){
+   int dir=pitch>0?1:-1;
+   float heading=Round(turn/180)*180;
+   if(!Room(heading,dir>0?-1.45f:-.60f,dir>0?.60f:backMode==2?1.31f:.69f)){
+    StopPose("Мало места");pitch=dir*.54f;
+   }else{fallDir=dir;fallSpeed=.72f;}
+  }
+  if(prone&&pitch*fallDir<Recover)ReturnFromTorso();
+  bool dropping=fallDir!=0;
+  knee=MoveTowards(knee,stance==1&&seat<.04f&&!dropping?1:0,dt*3.8f);
+  if(dropping){
+   fallSpeed=Min(5.2f,fallSpeed+dt*12);
+   lay=MoveTowards(lay,fallDir,fallSpeed*dt);
+   if(Bed==1){prone=true;knee=0;}
+  }else{
+   lay=MoveTowards(lay,0,dt*2.15f);
+   if(Bed==0)returning=false;
+  }
+  seat=MoveTowards(seat,stance==2&&knee<.04f?1:0,dt*2.4f);
+  chill=MoveTowards(chill,backMode==2?1:0,3.25f*dt);
+  hook=MoveTowards(hook,backMode==1?1:0,3.25f*dt);
+ }
+ float seatHeading;
+ void ChangeStance(int target){
+  if(fallDir<0){
+   BackLegs(backMode==target?0:target);
+   recovery=target;return;
+  }
+  if(fallDir>0){recovery=target;StopPose(target==1?"Затем нидроп":"Затем сит");return;}
+  if(returning||doubleK>0){StopPose("Верни ногу");return;}
+  if(stance==target){backMode=stance=0;pitch=0;return;}
+  if(Bed>.05f||foot!=0||Abs(swap)<.98f||target==1&&Abs(Sin(turn*Deg2Rad))>.22f||
+     target==2&&!ClearSeat(turn)){StopPose();return;}
+  if(target==1){turn=Round(turn/180)*180;rear=RearLeg();ClearCrook();}
+  if(target==2)seatHeading=turn;
+  backMode=recovery=stance=target;pitch=0;
+ }
+ float stepHeld;
+ void OnTape(float dt,int key,float horizontal){
+  Direct(horizontal,key,dt);
+  if(Abs(swap)<.99f||stance!=0||seat>.01f||knee>.01f||Bed>.01f||Abs(pitch)>.56f)key=0;
+  if(key!=0&&Abs(Sin(turn*Deg2Rad))>.11f){StopPose();key=0;}
+  if(key!=foot){
+   if(foot!=0){
+    if(travel>.96f)flipped=!flipped;
+    else line.s=anchor;
+   }
+   stepHeld=0;
+   foot=key;step=travel=0;anchor=line.s;swap=flipped?-1:1;
+  }
+  float moving=-Sign(foot*swap);
+  legAngle=MoveTowards(legAngle,foot==0?10:Clamp(10+20*moving*mouse,-10,30),dt*130);
+  if(foot!=0&&!line.airborne){
+   stepHeld=pitch*foot>.14f?stepHeld+Min(dt,.05f):0;
+   float reach=stepHeld>.26f&&!InRound?Clamp01((pitch*foot-.10f)*3.1f):0;
+   if(legAngle<3&&reach>.18f&&step<.3f){reach=.18f;StopPose("Нога занята");}
+   step=MoveTowards(step,reach,dt*2.45f);
+   line.s=Clamp(anchor+foot*step*.46f,.54f,line.limit);
+   travel=(line.s-anchor)/(.46f*foot);
+  }
+  if(stance!=1&&Bed<.01f)rear=RearLeg();
+  sideReach=Lerp(sideReach,Clamp(mouse*1.45f-angle*.5f,-1,1)*Sin(turn*Deg2Rad),1-Exp(-18*dt));
+  var frame=Capture();
+  frame.Render(rider,line);
+ }
+}
+

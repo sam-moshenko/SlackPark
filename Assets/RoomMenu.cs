@@ -1,0 +1,73 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+public partial class Park {
+ int menu;
+ void Menu(int page){
+  menu=page;paused=menu!=0&&!connected;
+  Cursor.lockState=menu!=0?CursorLockMode.None:CursorLockMode.Locked;
+
+ }
+ void DrawMenu(float w,float h){
+  float x=w/2-305,y=h/2-235;
+  Tile(0,0,w,h,new Color(.01f,.09f,.12f,.55f),0);
+  Tile(x,y,610,470,ink,22);
+  bool Button(float a,float b,float width,string label,bool active=false){
+   Rect box=new Rect(x+a,y+b,width,39);
+   bool over=box.Contains(Event.current.mousePosition);
+   Tile(box.x,box.y,width,39,active?sunlit:over?sea:Tint("28505d"),9);
+   Type(box.x,box.y,width,39,label,16,active||over?ink:paper,true,true);
+   return GUI.Button(box,"",GUIStyle.none);
+  }
+  Type(x+25,y+14,400,30,"S L A C K   P A R K     /     "+(Players+" из 4"),15,sea,true);
+  if(menu==3){
+   int total=CountBits(roster)+cpu;
+   bool choose=leader==me;
+   Type(x+25,y+56,560,42,"Кубок парка   ·   "+total+" / 4",29,paper,true);
+   Type(x+25,y+100,560,29,"Выбирает режим   ·   "+NameOf(leader),17,sea);
+   for(int i=0;i<2;i++)if(Button(25+i*285,145,275,games[i],game==i)&&choose)Ask(i+1);
+   Type(x+25,y+192,560,34,game==0?"Удержись дольше остальных. Лимит 45 секунд.":"Первый выполнивший получает +1. Победа при 20 очках.",16,sea);
+   Type(x+25,y+246,190,35,"Боты    "+cpu,19,paper,true);
+   if(Button(161,244,48,"−")&&choose)Ask(4);
+   if(Button(218,244,48,"+")&&choose)Ask(3);
+   if(cpu>0&&Button(282,244,303,(game==1&&botMode==4?"Мастер":modes[botMode])+"    ›")&&choose)Ask(5);
+   string text=total<2?"Войдите в круг вдвоём или добавьте бота.":"На старте   ·   ";
+   if(total>=2)for(int i=0;i<7;i++)if(i<4?(roster&(1<<i))!=0:i<4+cpu)text+=NameOf(i)+"    ";
+   Type(x+25,y+303,560,34,text,16,sea);
+   if(cpu>0&&botMode==4&&game==0)Type(x+25,y+340,560,29,"Повторяет ведущего через 0,5 / 1 / 2 с по номеру бота",15,paper);
+   if(Button(25,395,361,choose?(total>=2?"Начать":"Нужен соперник"):"Ждём ведущего",choose&&total>=2)&&choose&&total>=2){Ask(6);Menu(0);}
+   if(Button(400,395,185,"Закрыть"))Menu(0);
+   return;
+  }
+  if(Button(25,58,272,"Esc    Лобби",menu==1))Menu(1);
+  if(Button(310,58,275,"Сложность",menu==2))Menu(2);
+  if(menu==1){
+   Type(x+25,y+110,560,30,RoomTitle,19,paper,true);
+   if(!guest&&addresses.Count>1&&code.Contains("#")&&Button(420,103,165,"Сменить сеть"))NextAddress();
+   Type(x+25,y+148,440,38,code,16,sea);
+   if(Button(447,148,138,"Копировать")){GUIUtility.systemCopyBuffer=code;notice="Код скопирован";}
+   if(!connected&&!joining){
+    Type(x+25,y+206,560,26,"Код другой комнаты",17,paper,true);
+    var box=new GUIStyle(GUI.skin.textField){fontSize=17,alignment=TextAnchor.MiddleLeft};
+    inputCode=GUI.TextField(new Rect(x+25,y+240,411,40),inputCode,80,box);
+    if(Button(447,240,138,"Вставить"))inputCode=GUIUtility.systemCopyBuffer.Trim();
+    if(Button(25,294,560,"Войти по коду",true))Join(inputCode);
+   }else if(Button(25,250,560,joining?"Отменить":"Выйти в свою комнату"))Disconnect();
+#if SLACK_RELAY
+   if(!internet&&!changing&&!joining&&!connected&&Button(247,103,160,"Создать в Relay"))RelayRoom();
+#endif
+   Type(x+25,y+348,560,28,notice,17,sea,true,true);
+  }else{
+   float Slider(string label,float val,float low,float high,float top){
+    Type(x+26,y+top,560,32,label,20,paper,true);
+    Type(x+487,y+top,90,32,$"{val:F2} ×",19,sea,true,true);
+    return GUI.HorizontalSlider(new Rect(x+30,y+top+47,550,28),val,low,high);
+   }
+   gust=Slider("Флуктуации",gust,0,20,127);
+   loss=Slider("Скорость потери баланса",loss,.4f,30,220);
+   Type(x+25,y+303,560,34,"Легко   2 / 3      ·      Предел   20 / 30      ·      В матче условия общие",17,sea);
+   if(Button(25,348,215,"Сбросить")){gust=2;loss=3;}
+  }
+  if(Button(25,406,375,connected?"Вернуться  ·  игра идёт":"Продолжить",true))Menu(0);
+  if(Button(412,406,173,"Закрыть игру"))Application.Quit();
+ }
+}
