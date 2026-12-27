@@ -132,7 +132,7 @@ public partial class Rider {
     if(back>0){
      float flex=Max(0,-pumping);
      float thigh=.21f-.16f*Max(0,pumping)-.45f*flex;
-     Vector3 Lift(float radians)=>(up*Cos(radians)+right*(swing*.32f+sign*.105f)+f*Sin(radians)).normalized;
+     Vector3 Lift(float radians)=>(up*Cos(radians)+right*swing*.32f+axisR*sign*.105f+f*Sin(radians)).normalized;
      Vector3 k=a+Lift(thigh)*.45f;
      Vector3 end=k+Lift(thigh+.16f+1.53f*flex)*.45f;
      Quaternion boot=Quaternion.LookRotation(Cross(r,k-end),k-end);
@@ -156,10 +156,10 @@ public partial class Rider {
       end=tape.Surface(tape.s-axisF.z*1.09f)-axisR*sign*.122f+up*(.118f+tape.clearance);
       boot=HookBoot(k,end);
      }else{
-      Vector3 stretch=(-f+r*sign*.31f+up*(.23f+sign*swing*.48f+pumping*.92f)).normalized;
+      Vector3 stretch=(-f+r*sign*.31f+up*(.23f+sign*swing*axisF.z*.48f+pumping*.92f)).normalized;
       k=a+stretch*.45f;end=k+(stretch+up*.23f).normalized*.45f;
       end.y=Max(.21f,end.y);k.y=Max(.11f,k.y);
-      boot=yaw*Quaternion.Euler(130+swing*29,0,0);
+      boot=yaw*Quaternion.Euler(130+swing*axisF.z*29,0,0);
      }
      knee=Lerp(knee,k,lay);b=Lerp(b,end,lay);shoe=Quaternion.Slerp(shoe,boot,lay);
     }
@@ -210,7 +210,7 @@ public partial class Rider {
    elbow=Lerp(elbow,shoulder+r*sign*.29f+up*.073f,bed);
    hand=Lerp(hand,shoulder+r*sign*.53f+up*.095f+u*.19f,bed);
    if(onLine&&back>0){
-    Vector3 downArm=(r*sign*.73f+down*(.93f+sign*correction)).normalized;
+    Vector3 downArm=(r*sign*.73f+down*(.93f+sign*correction*Sign(f.z))).normalized;
     Vector3 lower=shoulder+downArm*.305f;
     Vector3 palm=lower+(downArm+f*.34f).normalized*.31f;
     lower.y=Max(.105f,lower.y);palm.y=Max(.062f,palm.y);
@@ -220,7 +220,7 @@ public partial class Rider {
    }
    if(onLine&&lay>0){
     bool free=sign==hookSide;
-    Vector3 reachArm=free?(r*sign+up*correction*(sign*.77f)+f*.14f).normalized:(f*.54f+r*sign+up*.15f).normalized;
+    Vector3 reachArm=free?(r*sign+up*correction*(sign*.77f*Sign(f.z))+f*.14f).normalized:(f*.54f+r*sign+up*.15f).normalized;
     Vector3 elbowGoal=shoulder+reachArm*.31f;
     Vector3 handGoal=elbowGoal+(free?(reachArm+up*.17f):(-r*sign+f*.52f+down*.35f)).normalized*.315f;
     if(!free){
@@ -277,7 +277,3 @@ public partial class Rider {
   for(int i=12;i<15;i++)bones[i].SetParent(null,true);
  }
 }
-
-
-
-

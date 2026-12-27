@@ -72,8 +72,7 @@ public partial class Park {
   if(!net||!net.IsListening||!net.IsConnectedClient)return;
   using var writer=new FastBufferWriter(length,Allocator.Temp);
   writer.WriteBytesSafe(data,length);
-  net.CustomMessagingManager.SendUnnamedMessage(remoteId,writer,NetworkDelivery.UnreliableSequenced);
+  net.CustomMessagingManager.SendUnnamedMessage(remoteId,writer,data[24]==4?NetworkDelivery.Unreliable:NetworkDelivery.UnreliableSequenced);
  }
 }
 #endif
-

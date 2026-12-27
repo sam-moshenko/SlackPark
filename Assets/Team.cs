@@ -101,7 +101,10 @@ public partial class Park {
    Motion m=mode==4?team.Echo(i):Neutral();
    m.lane=owner.lane;m.at=at;m.round=owner.round;
    b.Attach(l,m,mode);
-   if(b.down)continue;
+   if(b.down){
+    if(game==1&&(b.age+=dt)>=1.4f)b.Hide();
+    continue;
+   }
    b.age+=dt;
    float attack=0;
    if(game==1){BotTrick(ref m,i,mode);}
@@ -119,14 +122,15 @@ public partial class Park {
    float target=attack+.014f*Sin(b.age*2+i);
    float correction=Clamp((target-b.lean)*11-b.rate*3.9f,-3.5f,3.5f);
    b.rate+=(correction-Clamp(b.body.vx,-2,2)*4.4f)*dt;b.lean+=b.rate*dt;
-   if(game==1)b.lean=Clamp(b.lean,-.58f,.58f);
+   
    m.angle=b.lean;m.mouse=Clamp(correction*.41f,-1,1);m.sideReach=m.mouse*Sin(m.turn*Deg2Rad);
    var physics=leader==0?line:visitors[leader].body;
    if(physics!=null&&phase==2){
     float work=physics.Work;
     b.stress=Max(0,b.stress+work/570f+dt*(Abs(owner.angle)*1.46f-.14f-b.stress*.16f));
    }
-   if(game==0&&(Abs(b.lean)>.8f||b.stress>.8f+.41f*mode)&&b.body.load>80&&b.age>1){
+   if(phase==2&&(Abs(b.lean)>.8f||b.stress>.8f+.41f*mode)&&b.body.load>80&&b.age>1){
+    if(game==1){scores[4+i]--;b.age=0;b.move.lane=-1;}
     b.Drop();continue;
    }
    b.move=m;m.Apply(b.body,dt);

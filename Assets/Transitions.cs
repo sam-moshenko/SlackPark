@@ -59,13 +59,13 @@ public partial class Park {
  bool Room(float heading,float from,float to){
   // Project the whole pose onto the line, keeping clear of posts and opponent.
   float cap=line.level>0&&!line.knocked?line.buddyAt-.49f:line.length-.21f;
-  float c=Cos(heading*Deg2Rad);
+  float c=facingSign*Cos(heading*Deg2Rad);
   return line.s+Min(c*from,c*to)>.21f && line.s+Max(c*from,c*to)<cap;
  }
  // A seated turn sweeps both lower legs and shoes past the rising tape.
  bool ClearSeat(float heading){
   if(!Room(heading,-.18f,1.05f))return false;
-  var rotation=Quaternion.Euler(0,heading,0);
+  var rotation=Quaternion.Euler(0,heading+(facingSign<0?180:0),0);
   for(int sign=-1;sign<=1;sign+=2){
    for(int i=1;i<=9;i++){
     float t=i/9f;
@@ -159,8 +159,8 @@ public partial class Park {
    float reach=stepHeld>.26f&&!InRound?Clamp01((pitch*foot-.10f)*3.1f):0;
    if(legAngle<3&&reach>.18f&&step<.3f){reach=.18f;StopPose("Нога занята");}
    step=MoveTowards(step,reach,dt*2.45f);
-   line.s=Clamp(anchor+foot*step*.46f,.54f,line.limit);
-   travel=(line.s-anchor)/(.46f*foot);
+   line.s=Clamp(anchor+facingSign*foot*step*.46f,.54f,line.limit);
+   travel=(line.s-anchor)/(.46f*foot*facingSign);
   }
   if(stance!=1&&Bed<.01f)rear=RearLeg();
   sideReach=Lerp(sideReach,Clamp(mouse*1.45f-angle*.5f,-1,1)*Sin(turn*Deg2Rad),1-Exp(-18*dt));
@@ -168,4 +168,3 @@ public partial class Park {
   frame.Render(rider,line);
  }
 }
-

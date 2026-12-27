@@ -24,7 +24,7 @@ public partial class Park {
    default:return m.lay<-.94f&&m.hook>.94f;
   }
  }
- Motion Current(int i)=>i==0?Capture():i<4?framesNet[i]:helpers[i-4].move;
+ Motion Current(int i)=>i==0?Capture():i<4?framesNet[i]:helpers[i-4].body==null?new Motion{lane=-1}:helpers[i-4].move;
  void NextTask(int who){
   award=who;taskTime=0;
   int next=Random.Range(0,tricks.Length-1);

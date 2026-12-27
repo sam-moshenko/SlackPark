@@ -23,6 +23,9 @@ public partial class Park {
   testMode=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-parkTest")>=0;
   postcards=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-postcards")>=0;
   string[] args=System.Environment.GetCommandLineArgs();
+  if(System.Array.IndexOf(args,"-audioCheck")>=0){
+   SetupPartners();roomTest=true;StartCoroutine(CheckAudio());return;
+  }
   if(!postcards&&!testMode&&System.Array.IndexOf(args,"-poseCheck")<0&&System.Array.IndexOf(args,"-duelCheck")<0&&System.Array.IndexOf(args,"-coopCheck")<0){
    SetupTeam();StartRoomTest(args);if(!roomTest)Cursor.lockState=CursorLockMode.Locked;return;
   }
@@ -37,7 +40,13 @@ public partial class Park {
   else if(testMode){Application.runInBackground=true; Mount(lines[7],7.5f); idleTest=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-idle")>=0; testSign=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-left")>=0?-1:1; angle=.42f*testSign; angular=.32f*testSign; Debug.Log("Park test started");}
   else Cursor.lockState=CursorLockMode.Locked;
  }
- void Mount(Webbing l,float s){
+ int facingSign=1;
+ int Approach(Webbing l){
+  float delta=pos.z-l.z-l.length*.5f;
+  return Abs(delta)<.35f?(Cos(orbit*Deg2Rad)<0?-1:1):delta>0?-1:1;
+ }
+ void Mount(Webbing l,float s,int facing=1){
+  facingSign=facing;
   if(falling)rider.Reset();
   if(line!=null)line.Release();
   rider.Snap();ResetPose();
@@ -47,7 +56,7 @@ public partial class Park {
   }
   startS=s;if(rooms&&l.Occupied)l.BeginRide(s);else l.Mount(s,.23f);
   fallTime=recover=pose=arm=turn=step=anchor=pitch=angular=mouse=groundV=orbit=yaw=travel=0;
-  stepHeld=0;sway=0;angle=.026f;foot=stance=0;flipped=false;pos=line.Point;
+  orbit=yaw=facing<0?180:0;stepHeld=0;sway=0;angle=.026f;foot=stance=0;flipped=false;pos=line.Point;
  }
  void Leave(Vector3 landing){
   if(falling)rider.Reset();
@@ -56,7 +65,7 @@ public partial class Park {
  }
  void Update(){
   if(rooms){
-   PollRoom();paused=menu!=0&&!connected;
+   PollRoom();if(!roomTest)VoiceTick();paused=menu!=0&&!connected;
    if(roomTest){RoomTest();return;}
    if(GetKeyDown(KeyCode.Escape)){Menu(menu==0?1:0);return;}
    if(ContestInput())return;
@@ -69,14 +78,14 @@ public partial class Park {
   float dt=Time.deltaTime;
 
   if(GetKeyDown(KeyCode.H))help=!help;
-  if(!InRound&&last!=null&&GetKeyDown(KeyCode.R))Mount(last,startS);
+  if(!InRound&&last!=null&&GetKeyDown(KeyCode.R))Mount(last,startS,facingSign);
   float dx=testMode?0:GetAxisRaw("Mouse X"),dy=testMode?0:GetAxisRaw("Mouse Y");
   zoom=Clamp(zoom-mouseScrollDelta.y*.32f,2.2f,8);
   bool look=postcards||GetKey(KeyCode.LeftAlt);
   if(line==null||look){
    orbit+=dx*2;viewPitch=Clamp(viewPitch-dy*2,4,58);
   }else{
-   orbit=LerpAngle(orbit,0,dt*5);
+   orbit=LerpAngle(orbit,facingSign<0?180:0,dt*5);
    Correct(dx);
    float cap=Bed<.01f&&stance==0&&(GetKey(KeyCode.W)||GetKey(KeyCode.S))?.54f:1.62f;
    pitch=Clamp(pitch+dy*.037f,-cap,cap);
@@ -102,7 +111,7 @@ public partial class Park {
    foreach(var l in lines){
     float dist=l.Distance(pos);if(dist<best){best=dist;near=l;}
    }
-   if(!InRound&&!AtBoard&&near!=null&&GetKeyDown(KeyCode.F)){Mount(near,near.At(pos.z));return;}
+   if(!InRound&&!AtBoard&&near!=null&&GetKeyDown(KeyCode.F)){Mount(near,near.At(pos.z),Approach(near));return;}
    walk+=dt*10*v.magnitude;
    var stride=Quaternion.Euler(0,yaw,0);
    float a=Sin(walk)*v.magnitude;
@@ -173,15 +182,20 @@ public partial class Park {
   float supportGain=lay>0?.82f:backMode==1?.89f:backMode==2?.67f:1.14f;
   torque*=Lerp(1,supportGain,Bed);
   torque=Lerp(torque,sideReach*Sign(Sin(turn*Deg2Rad))*8.4f,Exposure*(1-Bed));
-  angular+=(gravity*angle+noise+torque-damping*angular-line.side*1.4f-sway*5.8f)*dt;
+  angular+=(gravity*angle+noise+torque-damping*angular-facingSign*(line.side*1.4f+sway*5.8f))*dt;
   if(angle*(angle+angular*dt)<0)mouse*=.3f;
   angle+=angular*dt;
   mouse*=Exp(-dt*3.6f);
-  line.Stance(foot,travel,Bed>.36f?2:stance,dt);
-  line.Step(dt,.8425f+pose,angle,lay>.3f?6f:2.1f);
+  line.Stance(foot*facingSign,travel,Bed>.36f?2:stance,dt);
+  line.Step(dt,.8425f+pose,angle*facingSign,lay>.3f?6f:2.1f);
   pos=line.Point;line.Draw();
   if(Abs(angle)>.83f){
-   line.Release();fallTime=.001f;rider.Fall(new Vector3(angle*2+Clamp(line.vx,-1,1),line.vy,pitch));
+   if(InRound&&game==1&&phase==2&&!retired){
+    localFalls++;
+    if(!guest)scores[0]--;
+    penaltyUntil=Time.unscaledTime+1.35f;
+   }
+   line.Release();fallTime=.001f;rider.Fall(new Vector3(angle*2*facingSign+Clamp(line.vx,-1,1),line.vy,pitch*facingSign));
   }
  }
  void LateUpdate(){

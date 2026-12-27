@@ -20,7 +20,10 @@ public partial class Park {
     Tile(w/2-272,18,544,121,panel,18);
     Type(w/2-270,22,540,36,tricks[trick],26,sunlit,true,true);
     Type(w/2-270,59,540,25,tips[trick]+"   ·   до 20 очков",16,sea,false,true);
-    if(award>=0&&taskTime<1.25f){
+    if(InRound&&Time.unscaledTime<penaltyUntil){
+     Tile(w/2-118,147,236,34,Tint("fc926d"));
+     Type(w/2-118,147,236,34,"Падение   −1",18,ink,true,true);
+    }else if(award>=0&&taskTime<1.25f){
      Tile(w/2-118,147,236,34,sunlit);
      Type(w/2-118,147,236,34,NameOf(award)+"   +1",18,ink,true,true);
     }
@@ -77,7 +80,7 @@ public partial class Park {
   GUIUtility.RotateAroundPivot(45,new Vector2(66,62));
   Tile(57,57,15,15,ink,2);Tile(67,49,12,12,ink,2);GUI.matrix=normal;
   Type(104,33,165,32,"SLACK PARK",21,paper,true);
-  Type(105,62,163,24,falling?"Падение":line==null?"Альпийский луг":blocked>0?stopText:line.airborne?"В полёте":PositionName,16,sea);
+  Type(105,62,163,24,falling&&InRound&&game==1?"Падение  −1":falling?"Падение":line==null?"Альпийский луг":blocked>0?stopText:line.airborne?"В полёте":PositionName,16,sea);
   if(l!=null){
    float x=w-337;
    Tile(x,26,309,72,panel,17);
@@ -92,6 +95,7 @@ public partial class Park {
    Stat(0,"Длина",l.length+" м");Stat(1,"Высота",$"{l.height*100:0} см");Stat(2,line==null?"Преднатяг":"Натяг",$"{l.tension/1000:0.0} кН");
   }
   if(rooms)CupHUD(w,h,panel);
+  if(connected)VoiceHUD(panel);
   if(line!=null&&!falling&&blocked>0&&stopText=="Мало места"){
    Tile(w/2-212,99,424,38,panel,10);
    Type(w/2-212,99,424,38,"Отойди от опоры или соперника",17,paper,true,true);
@@ -100,7 +104,7 @@ public partial class Park {
    Tile(w/2-180,34,360,46,sunlit,14);
    Type(w/2-180,34,360,46,"Бот упал!     R   Реванш",19,ink,true,true);
   }
-  if((line==null&&near!=null&&!AtBoard)||falling){
+  if(!InRound&&((line==null&&near!=null&&!AtBoard)||falling)){
    float x=w*.5f-125;
    Tile(x,h-158,250,52,sunlit,15);
    Tile(x+10,h-149,36,34,ink,8);

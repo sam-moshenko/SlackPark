@@ -12,7 +12,14 @@ public partial class Park {
    swap=swap,legAngle=legAngle,rear=rear,stroke=stroke,chill=chill,hook=hook,
    doubleK=doubleK,extension=.8425f+pose,round=mountId
   };
-  if(on)f.Body(line);
+  if(on){
+   f.Body(line);
+   // Transform the camera-relative stance once for both rendering and network peers.
+   if(facingSign<0){
+    f.turn=DeltaAngle(0,turn+180);f.angle=-angle;f.mouse=-mouse;
+    f.swap=-swap;f.foot=-foot;
+   }
+  }
   return f;
  }
  struct Motion {
@@ -113,5 +120,3 @@ public partial class Park {
   }
  }
 }
-
-

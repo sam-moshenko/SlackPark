@@ -11,6 +11,9 @@ public partial class Park {
  bool InRound=>phase!=0&&(roster&(1<<me))!=0;
  readonly int[] orderIn=new int[4],scores=new int[7];
 
+ int localFalls;
+ float penaltyUntil;
+ readonly int[] falls=new int[4];
  int arrival,enteredMatch=-1,finished=-1;
  int request,action,ack;
  readonly int[] processed=new int[4];
@@ -28,9 +31,12 @@ public partial class Park {
   if(phase>0)alive&=~(1<<id);
   orderIn[id]=processed[id]=0;
  }
- void WriteRequest(BinaryWriter w){w.Write(request);w.Write((byte)action);w.Write(retired);w.Write((byte)match);}
+ void WriteRequest(BinaryWriter w){w.Write(request);w.Write((byte)action);w.Write(retired);w.Write((byte)match);w.Write(enteredMatch==match?localFalls:0);}
  void ReadRequest(BinaryReader r,int id){
-  int seq=r.ReadInt32();int cmd=r.ReadByte();bool quit=r.ReadBoolean();int round=r.ReadByte();
+  int seq=r.ReadInt32();int cmd=r.ReadByte();bool quit=r.ReadBoolean();int round=r.ReadByte();int count=r.ReadInt32();
+  if(game==1&&phase==2&&round==match&&(alive&(1<<id))!=0&&count>falls[id]&&count<=1+roundClock/1.39f){
+   scores[id]-=count-falls[id];falls[id]=count;
+  }
   if(quit&&match==round&&game==1&&phase==2)alive&=~(1<<id);
   if(seq>processed[id]){
    processed[id]=seq;
@@ -50,14 +56,14 @@ public partial class Park {
   if(cmd!=6||CountBits(roster)+cpu<2||leader<0)return;
   phase=1;match=(match+1)%256;timer=3;winner=-1;
   alive=roster|(((1<<cpu)-1)<<4);
-  System.Array.Clear(scores,0,scores.Length);award=-1;roundClock=taskTime=0;
+  System.Array.Clear(falls,0,falls.Length);System.Array.Clear(scores,0,scores.Length);award=-1;roundClock=taskTime=0;
   Debug.Log($"Cup start {match} humans {roster} bots {cpu} leader {leader} game {game}");
  }
  void WriteContest(BinaryWriter w){
   w.Write((byte)phase);w.Write((sbyte)leader);w.Write((byte)roster);w.Write((byte)alive);
   w.Write((byte)match);w.Write((byte)game);w.Write((byte)cpu);w.Write((byte)botMode);
   w.Write((sbyte)winner);w.Write(timer);w.Write((byte)trick);w.Write((sbyte)award);w.Write(roundClock);w.Write(taskTime);
-  foreach(var v in scores)w.Write((byte)v);
+  foreach(var v in scores)w.Write(v);
   foreach(var v in processed)w.Write(v);
  }
  void ReadContest(BinaryReader r){
@@ -69,7 +75,7 @@ public partial class Park {
   if(p>3||captain< -1||captain>3||mask>15||playing>127||g>1||bots>3||kind<1||kind>4||win>6||!(Abs(left)<100))throw new InvalidDataException();
   if(InRound&&p==0)ReturnToPark();
   phase=p;leader=captain;roster=mask;alive=playing;match=id;game=g;cpu=bots;botMode=kind;winner=win;timer=left;
-  for(int i=0;i<7;i++)scores[i]=r.ReadByte();
+  for(int i=0;i<7;i++)scores[i]=r.ReadInt32();
   for(int i=0;i<4;i++){int n=r.ReadInt32();if(i==me)ack=n;}
  }
  void ReturnToPark(){
@@ -91,7 +97,7 @@ public partial class Park {
   if(!guest&&phase==0)Enroll();
   if(phase==0)return;
   if(InRound&&enteredMatch!=match&&phase<=2){
-   enteredMatch=match;finished=-1;retired=false;remount=0;Menu(0);
+   localFalls=0;penaltyUntil=0;enteredMatch=match;finished=-1;retired=false;remount=0;Menu(0);
    Mount(lines[Arena],StartAt(CountBits(roster&((1<<me)-1))));
    angle=0;
   }

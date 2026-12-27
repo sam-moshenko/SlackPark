@@ -75,7 +75,7 @@ public partial class Park {
   ResetCrew();endpoint=new IPEndPoint(addr,port);guest=joining=true;received=Time.realtimeSinceStartup;
   token=key;session=Nonce();code=value.Trim();latest=outgoing=0;notice="Подключение…";
  }
- const int Protocol=0x53504B06;
+ const int Protocol=0x53504B07;
  class Link {
   public IPEndPoint address;
   public long nonce;
@@ -89,6 +89,7 @@ public partial class Park {
  int me;
  int Players {get{int n=1;for(int i=0;i<4;i++)if(i!=me&&present[i])n++;return n;}}
  void ResetCrew(){
+  ResetVoice();
   for(int i=0;i<4;i++){
    links[i]=null;present[i]=false;
    visitors[i]?.Hide();
@@ -136,14 +137,14 @@ public partial class Park {
   try{socket.Send(stream.GetBuffer(),(int)stream.Length,guest?endpoint:link.address);}catch(SocketException){}
  }
  void Disconnect(){SendRoom(true);NewRoom();}
- void OnDestroy(){if(socket!=null){SendRoom(true);socket.Close();socket=null;
+ void OnDestroy(){ResetVoice();if(socket!=null){SendRoom(true);socket.Close();socket=null;
 #if SLACK_RELAY
   StopRelay();
 #endif
  }}
  void Lost(int id){
   if(guest){NewRoom();notice="Связь с ведущим потеряна";return;}
-  links[id]=null;present[id]=false;visitors[id].Hide();
+  ClearVoice(id);links[id]=null;present[id]=false;visitors[id].Hide();
   connected=Players>1;notice="Игрок вышел";
   ForgetPlayer(id);
  }
@@ -152,6 +153,7 @@ public partial class Park {
   using var r=new BinaryReader(new MemoryStream(bytes));
   if(r.ReadInt32()!=Protocol||r.ReadInt64()!=token)return;
   long nonce=r.ReadInt64();uint seq=r.ReadUInt32();byte type=r.ReadByte();
+  if(type==4){ReceiveVoice(r,from,relay,nonce,seq);return;}
   if(!guest){
    int slot=-1;
    for(int i=1;i<4;i++){
@@ -177,7 +179,7 @@ public partial class Park {
    int id=r.ReadByte();if(id<1||id>3)return;
    me=id;present[0]=true;framesNet[0]=Motion.Read(r);
    for(int i=1;i<4;i++){
-    present[i]=r.ReadBoolean();if(present[i])framesNet[i]=Motion.Read(r);
+    bool was=present[i];present[i]=r.ReadBoolean();if(was&&!present[i])ClearVoice(i);if(present[i])framesNet[i]=Motion.Read(r);
    }
    int lane=r.ReadSByte();
    if(lane>=0){

@@ -12,6 +12,18 @@ public partial class Park {
      Check(swap*Sin(turn*Deg2Rad)<0,"stance "+turn);
    }
   }
+  var audio=new Speaker();var samples=new float[Chunk];samples[0]=-.5f;
+  EncodeVoice(samples,speech);for(int i=0;i<3;i++)audio.Push(speech);
+  var heardSamples=new float[Chunk*4];audio.Mix(heardSamples,1,Rate);
+  Check(Abs(heardSamples[0]+.36f)<.001f&&heardSamples[Chunk*3]==0,"speech buffer");
+  foreach(int sign in new[]{-1,1}){
+   var l=lines[7];pos.z=l.z+(sign<0?l.length:0);
+   Mount(l,9,Approach(l));angle=.2f;pitch=.45f;
+   for(int i=0;i<100;i++)OnTape(1/120f,1,0);
+   var frame=Capture();
+   Check(sign*(l.s-9)>.4f&&frame.foot==sign&&frame.angle*sign>0,"mount step");
+   Check(sign*Cos(orbit*Deg2Rad)>.99f&&sign*Cos(frame.turn*Deg2Rad)>.99f,"camera heading");
+  }
   foreach(int direction in new[]{-1,1}){
    Mount(lines[7],6);
    flipped=direction>0;swap=-direction;
@@ -102,5 +114,4 @@ public partial class Park {
   Debug.Log("Pose issues "+issues);Application.Quit(issues==0?0:1);
  }
 }
-
 

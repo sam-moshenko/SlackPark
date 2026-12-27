@@ -2,12 +2,23 @@ using static UnityEngine.Vector3;
 using UnityEngine;
 using System.IO;
 public partial class Park {
- bool cupTest,networkRace;
+ bool cupTest,networkRace,penaltySeen;
+ float nextVoiceTest;
  int testIndex;
  bool relayTest,announced;
  bool testingHost,second,passed;
  int roomFrames;
  bool roomTest;string file;float joined;int samples;float maxEnergy,peerPeak;
+ System.Collections.IEnumerator CheckAudio(){
+  micData[0]=.25f;EncodeVoice(micData,speech);
+  for(int i=0;i<70;i++){
+   PlayVoice(1,speech);
+   yield return new WaitForSecondsRealtime(.02f);
+  }
+  yield return new WaitForSecondsRealtime(.35f);
+  Debug.Log("Audio consumed "+speakers[1].played+"/70");
+  Application.Quit(speakers[1].played>=65?0:1);
+ }
  void StartRoomTest(string[] args){
   int i=System.Array.IndexOf(args,"-roomTest");if(i<0)return;
   roomTest=true;file=Path.Combine(Application.dataPath,"..","test-room.txt");
@@ -79,15 +90,26 @@ public partial class Park {
   if(networkRace){
    if(testIndex==1||Players==4&&leader>=0)pos=ring+right*(testIndex*.45f-.65f);
    if(phase==0&&CountBits(roster)==4&&me==leader&&request==ack)Ask(game==0?2:6);
+   if(phase==2){
+    if(scores[0]==-1&&scores[leader]==-1)penaltySeen=true;
+    if(Time.unscaledTime>=nextVoiceTest&&roundClock<2){
+     nextVoiceTest=Time.unscaledTime+.02f;
+     micData[0]=.25f;EncodeVoice(micData,speech);RouteVoice(me,speech);
+    }
+   }
    if(phase==3&&timer<(testingHost?2f:3.85f)){
+    int played=completedSamples;foreach(var channel in speakers)if(channel!=null)played+=channel.played;
+    Debug.Log($"Audio test {me} consumed {played} nonzero samples");
+    Debug.Log($"Voice {me} packets {voiceFrames} penalty {penaltySeen} host {scores[0]}");
     Debug.Log($"Cup network race {me} winner {winner} points {scores[leader]}");
-    Application.Quit(winner==leader&&scores[leader]==Goal&&roster==15?0:1);return;
+    Application.Quit(winner==leader&&scores[leader]==Goal&&roster==15&&penaltySeen&&scores[0]==-1&&voiceFrames>5?0:1);return;
    }
   }
   if(testIndex==5||networkRace){
    if(!networkRace&&phase==0&&leader==0)Ask(game==0?2:cpu==0?3:6);
    if(phase==2){
-    if(taskTime>.25f&&(!networkRace||me==leader)){
+    if(networkRace&&(me==leader||me==0)&&localFalls==0){angle=.96f;return;}
+    if(taskTime>.25f&&(!networkRace||me==leader&&!falling&&roundClock>2)){
      stance=trick==0||trick==2?1:trick==1||trick==6?2:0;
      knee=stance==1?1:0;seat=stance==2?1:0;doubleK=trick==2?1:0;turn=trick==7?-90:0;
      lay=trick==3?1:trick==4||trick==5||trick==8?-1:0;pitch=trick==6?1.6f:0;
