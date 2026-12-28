@@ -1,8 +1,9 @@
-using UnityEngine;
+﻿using UnityEngine;
 using static UnityEngine.Mathf;
 public partial class Park {
  int menu;
  void Menu(int page){
+  if(menu==4&&page!=4)SaveMix();
   menu=page;paused=menu!=0&&!connected;
   Cursor.lockState=menu!=0?CursorLockMode.None:CursorLockMode.Locked;
 
@@ -38,9 +39,25 @@ public partial class Park {
    if(Button(400,395,185,"Закрыть"))Menu(0);
    return;
   }
-  if(Button(25,58,272,"Esc    Лобби",menu==1))Menu(1);
-  if(Button(310,58,275,"Сложность",menu==2))Menu(2);
-  if(menu==1){
+  if(Button(25,58,180,"Esc    Лобби",menu==1))Menu(1);
+  if(Button(215,58,180,"Сложность",menu==2))Menu(2);
+  if(Button(405,58,180,"Звук",menu==4))Menu(4);
+  if(menu==4){
+   for(int i=0;i<mix.Length;i++){
+    float top=y+102+i*40;
+    Type(x+26,top,190,36,channels[i],17,paper,true);
+    float amount=GUI.HorizontalSlider(new Rect(x+218,top+12,295,24),mix[i],0,1);
+    Type(x+515,top,75,36,RoundToInt(amount*100)+"%",16,sea,true,true);
+    if(amount!=mix[i]){
+     mix[i]=amount;ApplyMix();
+     if(i<=1&&Time.unscaledTime>=previewAt){TapeHit(.6f,true,10);previewAt=Time.unscaledTime+.3f;}
+    }
+   }
+   if(Button(25,305,275,"Послушать   ·   1 кН"))PreviewTape(1);
+   if(Button(310,305,275,"Послушать   ·   10 кН"))PreviewTape(10);
+   if(Button(25,353,175,"Сбросить"))ResetMix();
+   Type(x+216,y+353,375,39,muted?"Голос отключён клавишей M":"V   Говорить     ·     M   Выкл. голос",15,sea);
+  }else if(menu==1){
    Type(x+25,y+110,560,30,RoomTitle,19,paper,true);
    if(!guest&&addresses.Count>1&&code.Contains("#")&&Button(420,103,165,"Сменить сеть"))NextAddress();
    Type(x+25,y+148,440,38,code,16,sea);

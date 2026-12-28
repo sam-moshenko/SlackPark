@@ -137,7 +137,7 @@ public partial class Park {
   try{socket.Send(stream.GetBuffer(),(int)stream.Length,guest?endpoint:link.address);}catch(SocketException){}
  }
  void Disconnect(){SendRoom(true);NewRoom();}
- void OnDestroy(){ResetVoice();if(socket!=null){SendRoom(true);socket.Close();socket=null;
+ void OnDestroy(){if(menu==4)SaveMix();ResetVoice();if(socket!=null){SendRoom(true);socket.Close();socket=null;
 #if SLACK_RELAY
   StopRelay();
 #endif

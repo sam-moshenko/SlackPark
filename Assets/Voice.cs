@@ -140,7 +140,7 @@ public partial class Park {
    if(!voiceOutput){
     outputRate=AudioSettings.outputSampleRate;
     voiceOutput=gameObject.AddComponent<AudioSource>();
-    voiceOutput.spatialBlend=0;voiceOutput.loop=true;voiceOutput.Play();
+    voiceOutput.volume=mix[0]*mix[4];voiceOutput.spatialBlend=0;voiceOutput.loop=true;voiceOutput.Play();
    }
   }
   speakers[id].Push(data);

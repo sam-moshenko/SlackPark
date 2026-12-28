@@ -137,6 +137,7 @@ public partial class Park {
      target==2&&!ClearSeat(turn)){StopPose();return;}
   if(target==1){turn=Round(turn/180)*180;rear=RearLeg();ClearCrook();}
   if(target==2)seatHeading=turn;
+  PlayFx("rub",.31f,target==1?1.14f:.92f);
   backMode=recovery=stance=target;pitch=0;
  }
  float stepHeld;
@@ -146,7 +147,7 @@ public partial class Park {
   if(key!=0&&Abs(Sin(turn*Deg2Rad))>.11f){StopPose();key=0;}
   if(key!=foot){
    if(foot!=0){
-    if(travel>.96f)flipped=!flipped;
+    if(travel>.96f){flipped=!flipped;PlayFx("shoe",.47f,flipped?1.08f:.94f);}
     else line.s=anchor;
    }
    stepHeld=0;

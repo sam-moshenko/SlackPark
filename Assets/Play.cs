@@ -23,11 +23,14 @@ public partial class Park {
   testMode=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-parkTest")>=0;
   postcards=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-postcards")>=0;
   string[] args=System.Environment.GetCommandLineArgs();
+  if(System.Array.IndexOf(args,"-soundCheck")>=0){
+   SetupPartners();InitSound();StartCoroutine(CheckSound());return;
+  }
   if(System.Array.IndexOf(args,"-audioCheck")>=0){
    SetupPartners();roomTest=true;StartCoroutine(CheckAudio());return;
   }
   if(!postcards&&!testMode&&System.Array.IndexOf(args,"-poseCheck")<0&&System.Array.IndexOf(args,"-duelCheck")<0&&System.Array.IndexOf(args,"-coopCheck")<0){
-   SetupTeam();StartRoomTest(args);if(!roomTest)Cursor.lockState=CursorLockMode.Locked;return;
+   SetupTeam();StartRoomTest(args);if(!roomTest){InitSound();Cursor.lockState=CursorLockMode.Locked;}return;
   }
   SetupPartners();
   if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-poseCheck")>=0){PoseCheck();return;}
@@ -56,7 +59,8 @@ public partial class Park {
   }
   startS=s;if(rooms&&l.Occupied)l.BeginRide(s);else l.Mount(s,.23f);
   fallTime=recover=pose=arm=turn=step=anchor=pitch=angular=mouse=groundV=orbit=yaw=travel=0;
-  orbit=yaw=facing<0?180:0;stepHeld=0;sway=0;angle=.026f;foot=stance=0;flipped=false;pos=line.Point;
+  orbit=yaw=facing<0?180:0;flight=impact=0;strapAt=Time.time+.4f;dropped=wasLoaded=false;
+  TapeHit(.52f);stepHeld=0;sway=0;angle=.026f;foot=stance=0;flipped=false;pos=line.Point;
  }
  void Leave(Vector3 landing){
   if(falling)rider.Reset();
@@ -105,14 +109,18 @@ public partial class Park {
    if(v.sqrMagnitude>.01f)yaw=LerpAngle(yaw,Atan2(v.x,v.z)*Rad2Deg,dt*13);
    if(GetKeyDown(KeyCode.Space)&&pos.y<=0)groundV=4.6f;
    groundV-=9.81f*dt;pos+=dt*(v*(GetKey(KeyCode.LeftShift)?6:3)+up*groundV);
-   if(pos.y<=0)pos.y=groundV=0;
+   if(pos.y<=0){if(groundV< -2.6f)PlayFx("land",.79f);pos.y=groundV=0;}
    pos.x=Clamp(pos.x,-37,37);pos.z=Clamp(pos.z,-8,35);
    near=null;float best=1.85f;
    foreach(var l in lines){
     float dist=l.Distance(pos);if(dist<best){best=dist;near=l;}
    }
    if(!InRound&&!AtBoard&&near!=null&&GetKeyDown(KeyCode.F)){Mount(near,near.At(pos.z),Approach(near));return;}
-   walk+=dt*10*v.magnitude;
+   int strideIndex=FloorToInt(walk/PI);
+   bool sprint=GetKey(KeyCode.LeftShift);
+   walk+=dt*(sprint?14:10)*v.magnitude;
+   if(pos.y<=0&&FloorToInt(walk/PI)!=strideIndex)
+    PlayFx(strideIndex%2==0?"grass1":"grass2",sprint?.84f:.57f,1+.085f*Sin(walk*2.68f));
    var stride=Quaternion.Euler(0,yaw,0);
    float a=Sin(walk)*v.magnitude;
    rider.Pose(pos+up*(.92f-.56f*recover-(GetKey(KeyCode.LeftControl)?.33f:0)),stride,0,.28f*recover,-1.41f,
@@ -188,6 +196,7 @@ public partial class Park {
   mouse*=Exp(-dt*3.6f);
   line.Stance(foot*facingSign,travel,Bed>.36f?2:stance,dt);
   line.Step(dt,.8425f+pose,angle*facingSign,lay>.3f?6f:2.1f);
+  if(Abs(angle)<=.83f)TapeSound(dt);
   pos=line.Point;line.Draw();
   if(Abs(angle)>.83f){
    if(InRound&&game==1&&phase==2&&!retired){
@@ -195,10 +204,12 @@ public partial class Park {
     if(!guest)scores[0]--;
     penaltyUntil=Time.unscaledTime+1.35f;
    }
+   TapeHit(.82f,true);
    line.Release();fallTime=.001f;rider.Fall(new Vector3(angle*2*facingSign+Clamp(line.vx,-1,1),line.vy,pitch*facingSign));
   }
  }
  void LateUpdate(){
+  SoundTick();
   Drift();
   if(rooms)DrawTeam();else AnimatePartners();
   Vector3 target=falling?rider.Center:line!=null?new Vector3(line.riderX,line.body+.18f,pos.z):pos+up;
