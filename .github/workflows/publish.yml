@@ -1,0 +1,39 @@
+{
+    "name":  "Publish local Windows build",
+    "on":  {
+               "push":  {
+                            "branches":  [
+                                             "publish/v*",
+                                             "publish-test/v*"
+                                         ]
+                        }
+           },
+    "permissions":  {
+                        "contents":  "read"
+                    },
+    "jobs":  {
+                 "release":  {
+                                 "runs-on":  "ubuntu-latest",
+                                 "permissions":  {
+                                                     "contents":  "write"
+                                                 },
+                                 "steps":  [
+                                               {
+                                                   "uses":  "actions/checkout@v4",
+                                                   "with":  {
+                                                                "fetch-depth":  2,
+                                                                "persist-credentials":  false
+                                                            }
+                                               },
+                                               {
+                                                   "name":  "Validate and publish",
+                                                   "shell":  "bash",
+                                                   "env":  {
+                                                               "GH_TOKEN":  "${{ github.token }}"
+                                                           },
+                                                   "run":  "set -euo pipefail\ntag=\"${GITHUB_REF_NAME##*/}\"\n[[ \"$tag\" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]\nasset=\"release/SlackPark-${tag}-Windows.zip\"\ntest -f \"$asset\"\nunzip -tq \"$asset\"\nunzip -Z -1 \"$asset\" | grep -E \"(^|/)SlackPark\\.exe$\" \u003e/dev/null\nsource=\"$(git rev-parse HEAD^)\"\necho \"Source: $source; archive: $asset\"\nif [[ \"$GITHUB_REF_NAME\" == publish/* ]]; then\n  gh api --method POST \"repos/$GITHUB_REPOSITORY/git/refs\" -f \"ref=refs/tags/$tag\" -f \"sha=$source\"\n  gh release create \"$tag\" \"$asset\" --verify-tag --title \"SlackPark $tag\" --notes \"Windows x64: unpack the archive and run SlackPark.exe.\"\nelse\n  echo \"Test only: no tag or release created.\"\nfi"
+                                               }
+                                           ]
+                             }
+             }
+}
