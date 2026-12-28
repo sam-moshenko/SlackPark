@@ -28,7 +28,7 @@ try {
   if ($LASTEXITCODE -ne 0 -or $existing) { throw 'Cannot check tag or tag already exists.' }
   git switch -c "publish/$Version" origin/main
   if ($LASTEXITCODE -ne 0) { throw 'Branch creation failed.' }
-  New-Item -ItemType Directory -Force release | Out-Nulll
+  New-Item -ItemType Directory -Force release | Out-Null
   $dest = "release/SlackPark-$Version-Windows.zip"
   Copy-Item -LiteralPath $archivePath -Destination $dest
   git add -f $dest
