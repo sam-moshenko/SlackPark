@@ -1,0 +1,140 @@
+name: Build SlackPark for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, ci/unity-windows]
+    paths: [VERSION, .github/workflows/unity-windows.yml]
+permissions:
+  contents: read
+concurrency:
+  group: unity-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    outputs:
+      version: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check project and release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^m_EditorVersion: 6000\.7\.1f1' ProjectSettings/ProjectVersion.txt
+          grep -q 'static void BuildOnline' Assets/Editor/ParkBuild.cs
+          test -f Assets/StreamingAssets/Sound/coil.wav
+          number=0.0.0
+          if [[ -f VERSION ]]; then number="$(tr -d '\r' < VERSION)"; fi
+          [[ "$number" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: Check Unity activation and Relay configuration
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_PROJECT_ID: ${{ secrets.UNITY_PROJECT_ID }}
+          UNITY_ORG_ID: ${{ secrets.UNITY_ORG_ID }}
+          BUILD_VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, uuid, sys
+          keys = ['UNITY_LICENSE','UNITY_EMAIL','UNITY_PASSWORD','UNITY_PROJECT_ID','UNITY_ORG_ID']
+          missing = [key for key in keys if not os.environ.get(key,'').strip()]
+          if missing:
+              print('::error::Missing Actions secrets: ' + ', '.join(missing))
+              sys.exit(1)
+          pid = str(uuid.UUID(os.environ['UNITY_PROJECT_ID'].strip()))
+          org = os.environ['UNITY_ORG_ID'].strip()
+          if not re.fullmatch(r'[a-zA-Z0-9_.-]+', org):
+              sys.exit('Invalid UNITY_ORG_ID')
+          path = pathlib.Path('ProjectSettings/ProjectSettings.asset')
+          text = path.read_text(encoding='utf-8-sig')
+          for field, value in [('cloudProjectId',pid),('organizationId',org),('bundleVersion',os.environ['BUILD_VERSION'])]:
+              text, count = re.subn(r'(?m)^  '+field+r':.*$', '  '+field+': '+value, text)
+              if count != 1: sys.exit('Missing or duplicate field: '+field)
+          path.write_text(text, encoding='utf-8')
+          PY
+      - name: Make room for the Unity image on the hosted runner
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc
+          fi
+          df -h .
+      - name: Build Unity 6000.7.1f1 with Relay
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneWindows64
+          buildMethod: ParkBuild.BuildOnline
+          customImage: unityci/editor:ubuntu-6000.7.1f1-windows-mono-4.0.0@sha256:9ea79c0422dff53eae2fac1289c28bfb2ea400449de0a63eaff327e628211902
+          allowDirtyBuild: true
+          versioning: None
+      - name: Package only the Windows player
+        run: |
+          set -euo pipefail
+          cd Online
+          test -s SlackPark.exe
+          test -s UnityPlayer.dll
+          test -s SlackPark_Data/Managed/Assembly-CSharp.dll
+          test -s SlackPark_Data/StreamingAssets/Sound/coil.wav
+          zip -qr ../SlackPark-v${{ steps.version.outputs.number }}-Windows.zip . -x '*BackUpThisFolder*' '*DoNotShip*' '*.pdb'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-player
+          path: SlackPark-v*-Windows.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: windows-player
+      - name: Run Windows gameplay checks
+        shell: pwsh
+        run: |
+          Expand-Archive -Path SlackPark-v*-Windows.zip -DestinationPath player
+          foreach ($test in 'poseCheck','parkTest','roomTest clearance') {
+            $p = Start-Process "$pwd/player/SlackPark.exe" -ArgumentList "-batchmode -nographics -$test -logFile game.log" -WorkingDirectory "$pwd/player" -PassThru
+            if (!$p.WaitForExit(90000)) { $p.Kill(); throw "Timeout $test" }
+            if ($p.ExitCode -ne 0) { throw "Failed $test ($($p.ExitCode))" }
+            Write-Host "Passed $test"
+          }
+
+  release:
+    needs: [build, test]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.build.outputs.version != '0.0.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: windows-player
+      - name: Release on a VERSION change only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet HEAD^ HEAD -- VERSION; then exit 0; fi
+          file="SlackPark-v$NUMBER-Windows.zip"
+          unzip -tq "$file"
+          sha256sum "$file"
+          gh release create "v$NUMBER" "$file" --target "$GITHUB_SHA" --title "SlackPark v$NUMBER" --notes "Windows x64. Распакуйте ZIP и запустите SlackPark.exe. Исходники: $GITHUB_SHA."
