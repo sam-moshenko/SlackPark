@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: unity-windows-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/ci/unity-windows' }}
 
 jobs:
   build:
@@ -45,9 +45,6 @@ jobs:
           import os, pathlib, re, uuid, sys
           keys = ['UNITY_LICENSE','UNITY_EMAIL','UNITY_PASSWORD','UNITY_PROJECT_ID','UNITY_ORG_ID']
           missing = [key for key in keys if not os.environ.get(key,'').strip()]
-          if missing and os.environ['GITHUB_REF'] == 'refs/heads/ci/unity-windows' and set(missing) <= {'UNITY_PROJECT_ID','UNITY_ORG_ID'}:
-              print('::warning::Relay configuration missing. Testing LAN-only player on the CI branch.')
-              sys.exit(0)
           if missing:
               print('::error::Missing Actions secrets: ' + ', '.join(missing))
               sys.exit(1)
