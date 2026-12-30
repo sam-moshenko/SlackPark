@@ -10,7 +10,7 @@ public partial class Park {
  readonly bool[] armed=new bool[7];
  readonly float[] held=new float[7];
  static bool Matches(Motion m,int id){
-  if(m.lane!=Arena)return false;
+  if(m.lane!=Arena||m.rotation!=0)return false;
   bool upright=Abs(m.lay)<.04f;
   switch(id){
    case 0:return upright&&m.knee>.94f&&m.doubleK<.05f;

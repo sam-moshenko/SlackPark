@@ -1,8 +1,8 @@
-using UnityEngine;
+﻿using UnityEngine;
 using static UnityEngine.Mathf;
 using static UnityEngine.Vector3;
 public partial class Park {
- bool prone,returning,reverseW;
+ bool prone,returning,wHeld,wantsCrook;
  int fallDir,backMode;
  float fallSpeed,chill,hook;
  const float Tip=.84f,Recover=.49f;
@@ -17,9 +17,14 @@ public partial class Park {
  float Exposure=>Abs(Sin(turn*Deg2Rad));
  void ReturnFromTorso(){
   prone=false;returning=true;fallDir=0;
-  bool feet=line.Unloaded;
-  stance=feet?0:recovery;
-  if(stance==1&&Abs(Sin(turn*Deg2Rad))>.22f)stance=2;
+  // On descent leave enough time to get the feet under the hips.
+  bool feet=line.Unloaded&&(!line.airborne||line.vy>=0||line.clearance>.14f-.17f*line.vy);
+  // A loaded chest already has its rear shin on the webbing.
+  if(lay>0&&pumpMemory<=0)feet=false;
+  bool chestExit=lay>0&&!feet;
+  stance=feet?0:chestExit?1:recovery;
+  if(chestExit){backMode=recovery=1;hook=1;chill=0;}
+  if(stance==1&&!chestExit&&Abs(Sin(turn*Deg2Rad))>.22f)stance=2;
   if(stance==2)seatHeading=turn;
   if(stance==1){turn=Round(turn/180)*180;rear=RearLeg();ClearCrook();}
   if(!feet)StopPose(stance==1?"В нидроп":"В сит");
@@ -29,14 +34,16 @@ public partial class Park {
  int RearLeg()=> (flipped?1:-1)*(Cos(turn*Deg2Rad)<0?-1:1);
  bool Crosswise=>Abs(Sin(turn*Deg2Rad))>.98f;
  float doubleK,releaseW,pivot;
- void ClearCrook(){reverseW=false;doubleK=releaseW=0;pivot=turn;}
+ void ClearCrook(){wHeld=wantsCrook=false;doubleK=releaseW=0;pivot=turn;}
  void CrookMotion(int key,float horizontal,float dt){
+  bool tap=key>0&&!wHeld;
+  wHeld=key>0;
   if(!aligned&&!crook)return;
-  if(key==0)reverseW=crook;
-  if(aligned&&Bed==0&&knee>.85f&&fallDir==0){
+  if(aligned&&Bed==0&&fallDir==0){
    if(doubleK==0)pivot=turn;
-   float speed=Abs(pitch)>=Tip?-2.65f:key==0?0:key<0||reverseW?-1.35f:1.35f;
-   doubleK=Clamp01(doubleK+speed*dt);
+   if(tap)wantsCrook=!wantsCrook;
+   if(key<0||Abs(pitch)>=Tip)wantsCrook=false;
+   if(knee>.85f)doubleK=MoveTowards(doubleK,wantsCrook?1f:0f,dt*(Abs(pitch)>=Tip?2.65f:1.35f));
   }
   releaseW=Sin(PI*doubleK);
   if(!crook||Bed>0||fallDir!=0)return;
@@ -102,17 +109,24 @@ public partial class Park {
   float goal=flipped?-1:1;
   swap=MoveTowards(swap,goal,dt*5.6f);
   // Once the centre passes the support, the fall runs to contact even if input reverses.
-  if(!returning&&fallDir==0&&Abs(pitch)>=Tip&&foot==0&&doubleK==0&&seat*Max(0,pitch)==0&&!(stance==2&&pitch>0)){
+  if(!line.airborne&&!returning&&fallDir==0&&Abs(pitch)>=Tip&&foot==0&&doubleK==0&&seat*Max(0,pitch)==0&&!(stance==2&&pitch>0)){
    int dir=pitch>0?1:-1;
    float heading=Round(turn/180)*180;
    if(!Room(heading,dir>0?-1.45f:-.60f,dir>0?.60f:backMode==2?1.31f:.69f)){
     StopPose("Мало места");pitch=dir*.54f;
-   }else{fallDir=dir;fallSpeed=.72f;}
+   }else{
+    if(dir<0&&stance==1){
+     rear=RearLeg();backMode=recovery=1;hook=1;chill=0;
+    }
+    fallDir=dir;fallSpeed=.72f;
+   }
   }
   if(prone&&pitch*fallDir<Recover)ReturnFromTorso();
   bool dropping=fallDir!=0;
   knee=MoveTowards(knee,stance==1&&seat<.04f&&!dropping?1:0,dt*3.8f);
-  if(dropping){
+  if(dropping&&line.airborne&&!prone){
+   fallSpeed=0;
+  }else if(dropping){
    fallSpeed=Min(5.2f,fallSpeed+dt*12);
    lay=MoveTowards(lay,fallDir,fallSpeed*dt);
    if(Bed==1){prone=true;knee=0;}
@@ -130,7 +144,7 @@ public partial class Park {
    BackLegs(backMode==target?0:target);
    recovery=target;return;
   }
-  if(fallDir>0){recovery=target;StopPose(target==1?"Затем нидроп":"Затем сит");return;}
+  if(fallDir>0){StopPose("Выход через нидроп");return;}
   if(returning||doubleK>0){StopPose("Верни ногу");return;}
   if(stance==target){backMode=stance=0;pitch=0;return;}
   if(Bed>.05f||foot!=0||Abs(swap)<.98f||target==1&&Abs(Sin(turn*Deg2Rad))>.22f||
@@ -166,6 +180,6 @@ public partial class Park {
   if(stance!=1&&Bed<.01f)rear=RearLeg();
   sideReach=Lerp(sideReach,Clamp(mouse*1.45f-angle*.5f,-1,1)*Sin(turn*Deg2Rad),1-Exp(-18*dt));
   var frame=Capture();
-  frame.Render(rider,line);
+  frame.Render(rider,line,dt);
  }
 }

@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using static UnityEngine.Mathf;
 
 // Transverse string with fixed anchors. Coordinates are metres, seconds and newtons.
@@ -101,7 +101,7 @@ public partial class Webbing {
   }
  }
  public void Mount(float where,float halfStance=0){
-  s=Clamp(where,.54f,limit);
+  softTime=0;s=Clamp(where,.54f,limit);
   spread=halfStance;bias=0;rearAt=s-spread;frontAt=s+spread;
   load=filteredForce=mass*g;Rest(load);Ready();
   drop=Contact().Read(d);
@@ -116,14 +116,16 @@ public partial class Webbing {
   if(ringTime>4.5f&&!Occupied){ringing=false;Rest(0);Ready();}
   Draw();
  }
- float retract=2.1f;
- public void Step(float dt,float extension,float lean,float retractSpeed=2.1f){
+ public float touchPeak {get;private set;}
+ float retract=2.1f,extensionPower=1550f,softTime;
+ public void Step(float dt,float extension,float lean,float retractSpeed=2.1f,float power=1550f){
+  extensionPower=power;softTime=Max(0,softTime-dt);
   retract=retractSpeed;
   if(spread==0 && bias==0)rearAt=frontAt=s;
   Advance(dt,extension,lean,true);
  }
  void Advance(float dt,float extension,float lean,bool attached){
-  drive=0;
+  touchPeak=drive=0;
   if(level>0&&!knocked)Decide(dt,lean,attached);
   var p=Contact();
   float inverse=p.Inv(n)*invMass+1/mass;
@@ -161,7 +163,9 @@ public partial class Webbing {
  }
  void Press(float h,float extension,float lean,Support p,float inverse){
     // Limit positive muscle work under load, including when the line bottoms out.
-    float rate=extension>reach?Min(2.1f,1550f/Max(1,filteredForce)):retract;
+    float blend=SmoothStep(0,1,Clamp01(softTime/.38f));
+    float effort=Min(extensionPower,Lerp(1550,140,blend));
+    float rate=extension>reach?Min(Lerp(2.1f,1.25f,blend),effort/Max(1,filteredForce)):retract;
     float previousReach=reach;
     reach=MoveTowards(reach,extension,h*rate);
     vy-=h*g;
@@ -172,6 +176,7 @@ public partial class Webbing {
     float resistance=damping+Max(0,-relative)*230;
     load=compression<0?0:Clamp((leg*compression+bottom*90000-(resistance+h*leg)*relative)/
          (1+(resistance+h*leg)*h*inverse),0,2800+bottom*90000);
+    touchPeak=Max(touchPeak,load);
     drive+=Max(0,load-mass*g*.68f)*Max(0,reach-previousReach);
     filteredForce+=(load-filteredForce)*h*60;
     p.Push(v,h*load*invMass,n);
@@ -184,8 +189,13 @@ public partial class Webbing {
      p.Push(w,impulse*invMass,n);
      footV-=impulse/footMass;
     }
-    vy+=h*load/mass;body+=h*vy;
+    vy+=h*load/mass;
+    // Absorb energy only during loaded upward travel, never in free flight.
+    if(blend>0&&vy>0&&load>0)vy/=1+h*blend*5f*Clamp01(load/(mass*g));
+    body+=h*vy;
  }
+ public float returnSpeed=4;
+ public static float CenterStep(float x,float center,float speed,float dt)=>MoveTowards(x,center,speed*dt);
  void Finish(float dt){
   if(body<.09f){body=.09f;vy=Max(vy,0);}
   if(!airborne&&clearance>.012f&&filteredForce<70){
@@ -193,7 +203,7 @@ public partial class Webbing {
   }
   if(airborne)riderX+=airV*dt;
   if(airborne&&load>20)airborne=false;
-  if(!airborne)riderX=MoveTowards(riderX,x+side,dt*4);
+  if(!airborne)riderX=CenterStep(riderX,x+side,returnSpeed,dt);
  }
 
  readonly System.Collections.Generic.List<Webbing> people=new();
@@ -207,7 +217,7 @@ public partial class Webbing {
   b.BeginRide(where);people.Add(b);return b;
  }
  public void BeginRide(float where){
-  ringing=false;s=where;rearAt=s-.23f;frontAt=s+.23f;spread=.23f;bias=0;
+  softTime=0;ringing=false;s=where;rearAt=s-.23f;frontAt=s+.23f;spread=.23f;bias=0;
   reach=requested=neutral;leaning=0;airborne=false;
   feet=Contact();drop=feet.Read(d);side=feet.Read(u);
   riderX=x+side;body=Y+reach-mass*g/leg;load=filteredForce=mass*g;
@@ -216,7 +226,7 @@ public partial class Webbing {
  public void RemoveGuest(Webbing b){people.Remove(b);}
  public void Request(float at,float target,float angle,int foot,float travel,int stance,float dt){
   s=Clamp(at,.54f,length-.54f);requested=Clamp(target,.12f,1.12f);
-  leaning=Clamp(angle,-.85f,.85f);retract=target<.4f?5:2.1f;
+  softTime=Max(0,softTime-dt);extensionPower=1550f;leaning=Clamp(angle,-.85f,.85f);retract=target<.4f?5:2.1f;
   Stance(foot,travel,stance,dt);feet=Contact();drive=0;
  }
  void PushGuest(float h)=>Press(h,requested,leaning,feet,feet.Inv(n)*invMass+1/mass);
@@ -225,6 +235,7 @@ public partial class Webbing {
   Finish(dt);
  }
  public void FreeStep(float dt){Advance(dt,0,0,false);Draw();}
+ public float Extension=>reach;
  public float Work=>drive;
  public void Snapshot(System.IO.BinaryWriter writer){
   writer.Write((byte)n);

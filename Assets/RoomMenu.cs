@@ -3,7 +3,7 @@ using static UnityEngine.Mathf;
 public partial class Park {
  int menu;
  void Menu(int page){
-  if(menu==4&&page!=4)SaveMix();
+  if(menu!=page)FlushOptions();
   menu=page;paused=menu!=0&&!connected;
   Cursor.lockState=menu!=0?CursorLockMode.None:CursorLockMode.Locked;
 
@@ -49,13 +49,13 @@ public partial class Park {
     float amount=GUI.HorizontalSlider(new Rect(x+218,top+12,295,24),mix[i],0,1);
     Type(x+515,top,75,36,RoundToInt(amount*100)+"%",16,sea,true,true);
     if(amount!=mix[i]){
-     mix[i]=amount;ApplyMix();
+     mix[i]=amount;ApplyMix();ChangedOptions();
      if(i<=1&&Time.unscaledTime>=previewAt){TapeHit(.6f,true,10);previewAt=Time.unscaledTime+.3f;}
     }
    }
    if(Button(25,305,275,"Послушать   ·   1 кН"))PreviewTape(1);
    if(Button(310,305,275,"Послушать   ·   10 кН"))PreviewTape(10);
-   if(Button(25,353,175,"Сбросить"))ResetMix();
+   if(Button(25,353,175,"Сбросить")){ResetMix();ChangedOptions();}
    Type(x+216,y+353,375,39,muted?"Голос отключён клавишей M":"V   Говорить     ·     M   Выкл. голос",15,sea);
   }else if(menu==1){
    Type(x+25,y+110,560,30,RoomTitle,19,paper,true);
@@ -77,12 +77,18 @@ public partial class Park {
    float Slider(string label,float val,float low,float high,float top){
     Type(x+26,y+top,560,32,label,20,paper,true);
     Type(x+487,y+top,90,32,$"{val:F2} ×",19,sea,true,true);
-    return GUI.HorizontalSlider(new Rect(x+30,y+top+47,550,28),val,low,high);
+    float next=GUI.HorizontalSlider(new Rect(x+30,y+top+34,550,26),val,low,high);
+    if(next!=val)ChangedOptions();
+    return next;
    }
-   gust=Slider("Флуктуации",gust,0,20,127);
-   loss=Slider("Скорость потери баланса",loss,.4f,30,220);
-   Type(x+25,y+303,560,34,"Легко   2 / 3      ·      Предел   20 / 30      ·      В матче условия общие",17,sea);
-   if(Button(25,348,215,"Сбросить")){gust=2;loss=3;}
+   gust=Slider("Флуктуации",gust,0,20,106);
+   loss=Slider("Скорость потери баланса",loss,.4f,30,177);
+   recenter=Slider("Притяжение к стропе",recenter,0,2,248);
+   Type(x+25,y+309,560,31,"0 ×   без притяжения     ·     1 ×   4 м/с     ·     В матче условия общие",16,sea);
+   if(Button(25,348,215,"Сбросить")){gust=2;loss=3;recenter=1;ChangedOptions();}
+   if(Button(255,348,330,"Сбросить ракурс   ·   Alt")){
+    orbitOffset=0;linePitch=8;zoom=4;orbit=line==null?0:FacingYaw;viewPitch=8;ChangedOptions();
+   }
   }
   if(Button(25,406,375,connected?"Вернуться  ·  игра идёт":"Продолжить",true))Menu(0);
   if(Button(412,406,173,"Закрыть игру"))Application.Quit();

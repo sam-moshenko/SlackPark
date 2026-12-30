@@ -1,4 +1,4 @@
-using static UnityEngine.Vector3;
+﻿using static UnityEngine.Vector3;
 using UnityEngine;
 using static UnityEngine.Mathf;
 public partial class Park {
@@ -80,7 +80,7 @@ public partial class Park {
   GUIUtility.RotateAroundPivot(45,new Vector2(66,62));
   Tile(57,57,15,15,ink,2);Tile(67,49,12,12,ink,2);GUI.matrix=normal;
   Type(104,33,165,32,"SLACK PARK",21,paper,true);
-  Type(105,62,163,24,falling&&InRound&&game==1?"Падение  −1":falling?"Падение":line==null?"Альпийский луг":blocked>0?stopText:line.airborne?"В полёте":PositionName,16,sea);
+  Type(105,62,163,24,falling&&InRound&&game==1?"Падение  −1":falling?"Падение":line==null?"Альпийский луг":Flipping?(shoulder?"На плече":$"Сальто {spin:0}°"):blocked>0?stopText:line.airborne?"В полёте":PositionName,16,sea);
   if(l!=null){
    float x=w-337;
    Tile(x,26,309,72,panel,17);
@@ -96,6 +96,13 @@ public partial class Park {
   }
   if(rooms)CupHUD(w,h,panel);
   if(connected)VoiceHUD(panel);
+  if(!falling&&line!=null&&(Flipping||queued>0||Abs(pitch)>1.42f)){
+   string cue=shoulder?(group>=.2f?"На плече  ·  Веди мышь обратно":saveInput<=.62f?"На плече  ·  Нажми Space":"Держи баланс до отскока"):
+    Flipping?(line.vy<0&&AirModel.Phase(spin)>185&&AirModel.Phase(spin)<323&&group>=.2f?"На плечо  ·  Оставь группировку":$"Группировка {group*100:0}%  ·  Мышь обратно"):
+    "Сальто  ·  На взлёте тяни дальше";
+   Tile(w/2-226,h-146,452,43,shoulder?sunlit:panel);
+   Type(w/2-225,h-146,450,43,cue,16,shoulder?ink:paper,true,true);
+  }
   if(line!=null&&!falling&&blocked>0&&stopText=="Мало места"){
    Tile(w/2-212,99,424,38,panel,10);
    Type(w/2-212,99,424,38,"Отойди от опоры или соперника",17,paper,true,true);
@@ -113,7 +120,8 @@ public partial class Park {
   }
   string[] keys=line==null?groundHints:lineHints;
   if(line!=null&&!falling){
-   lineHints[3]=fallDir<0?"Шаг":stance==1?"Крук ±":"Шаг";
+   lineHints[2]=stance==1&&fallDir==0?"W":"W/S";
+   lineHints[3]=stance==1&&fallDir==0?(wantsCrook?"Нидроп":"Крук"):"Шаг";
    lineHints[9]=fallDir<0?"Зацеп / чилл":"Позы";
   }
   float Width(string s){face.fontSize=16;face.fontStyle=FontStyle.Bold;return face.CalcSize(new GUIContent(s)).x;}

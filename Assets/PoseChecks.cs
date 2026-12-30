@@ -51,10 +51,12 @@ public partial class Park {
    for(int i=0;i<frames;i++)Direct(0,key,1f/120);
    Run(0,2);
   }
-  Leg(1,10);float partial=doubleK;Run(0,100);
-  Check(partial>.10f&&partial<.13f&&partial==doubleK,"partial crook");
-  Leg(-1,12);Check(doubleK==0,"undo partial");
-  Leg(1,100);Check(crook,"crook");
+  Leg(1,1);float partial=doubleK;Run(0,10);
+  Check(partial>0&&partial<.06f&&doubleK>partial&&doubleK<.2f,"tap continues after release");
+  Leg(1,1);Run(0,20);Check(doubleK==0,"reverse mid-transition");
+  Leg(1,1);Run(0,100);Check(crook,"single tap crook");
+  Leg(1,1);Run(0,100);Check(doubleK==0,"single tap nidrop");
+  Leg(1,100);Check(crook,"holding W does not toggle twice");
   Run(-1,10);float hold=turn;Run(0,90);Check(hold==turn&&Abs(turn+10)<1,"ten degrees");
   Run(-1,78);Check(Crosswise,"sideways");Run(-1,250);Check(turn==-180&&rear==1&&!flipped,"pivot stop");
   Run(1,190);Check(turn==0&&rear==-1,"reverse");
@@ -114,4 +116,3 @@ public partial class Park {
   Debug.Log("Pose issues "+issues);Application.Quit(issues==0?0:1);
  }
 }
-

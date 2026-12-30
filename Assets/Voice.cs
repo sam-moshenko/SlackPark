@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -58,11 +58,11 @@ public partial class Park {
   if(!mic)return;
   Microphone.End(null);Destroy(mic);mic=null;
  }
- void OnApplicationFocus(bool focus){if(!focus)StopMic();}
+ void OnApplicationFocus(bool focus){if(!focus){StopMic();FlushOptions();}}
  void ResetVoice(){StopMic();for(int i=0;i<4;i++)ClearVoice(i);}
  void VoiceTick(){
   if(connected&&menu==0&&Input.GetKeyDown(KeyCode.M)){
-   muted=!muted;
+   muted=!muted;ChangedOptions();
    if(muted)ResetVoice();
   }
   if(!connected||muted||menu!=0||!Application.isFocused||!Input.GetKey(KeyCode.V)){

@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using static UnityEngine.Vector3;
 using static UnityEngine.Mathf;
 using static Park;
@@ -25,8 +25,9 @@ public partial class Rider {
  readonly Vector3[] soles=new Vector3[2];
  float kneeBlend,visualArms,visualControl;
  bool posed;
+ public Vector3 HookAnkle(int side)=>joints[side<0?4:7]+bones[side<0?4:7].up*.09f-bones[side<0?4:7].forward*.055f;
  public bool loose {get;private set;}
- public void Snap(){posed=false;kneeBlend=0;}
+ public void Snap(){standing=0;gather=braceBlend=0;posed=false;kneeBlend=0;}
  void Bone(int i,Vector3 a,Vector3 b,float w,float d,Vector3 front){
   var t=bones[i];joints[i]=a;t.position=(a+b)*.5f;
   Vector3 axis=(b-a).normalized;
@@ -45,8 +46,10 @@ public partial class Rider {
   Vector3 shin=(knee-ankle).normalized;
   return Quaternion.LookRotation(ProjectOnPlane(down,shin)-shin*.22f,shin);
  }
- public void Pose(Vector3 hip,Quaternion yaw,float tilt,float pitch,float arms,Vector3 leftFoot,Vector3 rightFoot,float kneel,float control=0,float lean=0,float gait=0,float lay=0,float seat=0,float foldOver=0,bool onLine=false){
-  float dt=Time.deltaTime;
+ public void Pose(Vector3 hip,Quaternion yaw,float tilt,float pitch,float arms,Vector3 leftFoot,Vector3 rightFoot,float kneel,float control=0,float lean=0,float gait=0,float lay=0,float seat=0,float foldOver=0,bool onLine=false,float simDt=0){
+  if(supported)Reset();
+  if(gather<=0)BeginAirBlend(false);else airRig=false;
+  float dt=simDt>0?simDt:Time.deltaTime;
   float ease=posed?1-Exp(-32*dt):1;
   visualArms=Lerp(visualArms,arms,ease);arms=visualArms;
   visualControl=Lerp(visualControl,control,ease);control=visualControl;
@@ -178,6 +181,16 @@ public partial class Rider {
       (f*Sin(radians)+down*Cos(radians)+outside*width).normalized*.455f;
      Vector3 guided=a+Segment(upper,.42f*arc);
      Vector3 end=guided+Segment(lower,.17f*arc);
+     if(lay<0){
+      // Leave the forward foot planted until the knee starts to open.
+      float lift=SmoothStep(0,1,InverseLerp(.16f,.59f,bed));
+      var planted=tape.Surface(tape.s+Sign(f.z)*.32f)+up*(.086f+tape.clearance);
+      end=Lerp(planted,end,lift);
+      end.y=Max(end.y,tape.Surface(end.z-tape.z).y+.086f+tape.clearance);
+      var spanDir=end-a;
+      var sidePole=ProjectOnPlane(f+up*.84f+outside*.29f,spanDir).normalized;
+      guided=Lerp((a+end)*.5f+sidePole*Sqrt(Max(.002f,.2116f-.25f*spanDir.sqrMagnitude)),guided,lift);
+     }
      float use=SmoothStep(0,1,InverseLerp(0,.36f,arc));
      knee=Lerp(knee,guided,use);
      b=Lerp(b,end,use);
@@ -185,9 +198,19 @@ public partial class Rider {
      b+=outside*Max(0,.235f*arc-Dot(b-hip,outside));
      knee.y=Max(knee.y,.085f);b.y=Max(b.y,.105f);
     }else if(lay<0){
-     // The hooked foot goes around the edge while the knee leads.
-     knee+=outside*.158f*arc+f*.14f*arc;
-     b+=up*.115f*arc-outside*.06f*arc;
+     // Slide the hooked ankle along its own edge, in either direction.
+     // The knee stays on the other side even as the hip passes above it.
+     float phase=SmoothStep(0,1,bed);
+     float dir=Sign(f.z);
+     var toeRail=tape.Surface(tape.s+dir*Lerp(-.296f,.54f,phase));
+     var kneeRail=tape.Surface(tape.s+dir*Lerp(.04f,.68f,phase));
+     var slide=toeRail-outside*Lerp(.148f,.11f,phase)
+       +up*(tape.clearance+Lerp(.123f,.084f,phase));
+     var bent=kneeRail+outside*Lerp(.173f,.16f,phase);
+     bent.y=Lerp(tape.Y+tape.clearance+.028f,a.y+.245f,phase);
+     float retain=SmoothStep(0,1,hook);
+     b=Lerp(b,slide,retain);knee=Lerp(knee,bent,retain);
+     shoe=Quaternion.Slerp(shoe,HookBoot(bent,slide),retain);
     }else{
      knee+=outside*.085f*arc;
     }
@@ -249,27 +272,43 @@ public partial class Rider {
    Bone(8+2*j,shoulder,elbow,.134f,.134f,facing);
    Bone(9+2*j,elbow,hand,.095f,.095f,facing);
   }
+  EndAirBlend();
+  if(!onLine)BlendStanding();
+  else if(gather>0&&tape!=null)BlendUnfold(new Vector3(tape.riderX,tape.body,tape.z+tape.s),dt);
   posed=true;
   Bone(12,hip+u*.04f,hip+u*.088f,.38f,.25f,f);
   Bone(13,chest-u*.13f-u*.21f-f*.124f,chest-u*.13f-f*.124f,.075f,.012f,f);
   Bone(14,chest-u*.21f-f*.124f,chest-u*.16f-f*.124f,.19f,.012f,f);
  }
- public void Fall(Vector3 velocity){
+ public void Fall(Vector3 velocity,float spinSpeed=0){
+  if(supported){
+   supported=false;rb[0].isKinematic=false;rb[0].linearVelocity=velocity;
+   rb[0].angularVelocity=right*spinSpeed;
+   for(int i=1;i<12;i++)rb[i].linearVelocity=velocity+Vector3.ClampMagnitude(rb[i].linearVelocity-velocity,2.5f);
+   return;
+  }
   if(loose)return;
   loose=true;
   Physics.SyncTransforms();
   for(int i=0;i<12;i++){
    for(int j=0;j<i;j++)Physics.IgnoreCollision(bones[i].GetComponent<Collider>(),bones[j].GetComponent<Collider>());
-   rb[i].isKinematic=false;rb[i].linearVelocity=velocity;
+   rb[i].angularDamping=i==0?.8f:2.8f;
+   rb[i].maxAngularVelocity=i==0?7:8;
+   rb[i].maxDepenetrationVelocity=2.5f;
+   rb[i].isKinematic=false;rb[i].linearVelocity=velocity+Cross(right*spinSpeed,bones[i].position-Center);
+   rb[i].angularVelocity=right*spinSpeed;
    if(i==0)continue;
    var joint=bones[i].gameObject.AddComponent<CharacterJoint>();
    joint.anchor=bones[i].InverseTransformPoint(joints[i]);joint.connectedBody=rb[parents[i]];
    joint.enableProjection=true;
+   joint.projectionDistance=.035f;
+   joint.swingLimitSpring=new SoftJointLimitSpring{spring=15,damper=2.2f};
+   joint.twistLimitSpring=new SoftJointLimitSpring{spring=12,damper=1.8f};
   }
   for(int i=12;i<15;i++)bones[i].SetParent(bones[0],true);
  }
  public void Reset(){
-  loose=false;Snap();
+  supported=false;gather=0;loose=false;Snap();haveRig=false;rigMix=0;
   for(int i=0;i<12;i++){
    rb[i].isKinematic=true;
    if(i>0)Object.Destroy(bones[i].GetComponent<CharacterJoint>());

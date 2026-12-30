@@ -75,7 +75,7 @@ public partial class Park {
   ResetCrew();endpoint=new IPEndPoint(addr,port);guest=joining=true;received=Time.realtimeSinceStartup;
   token=key;session=Nonce();code=value.Trim();latest=outgoing=0;notice="Подключение…";
  }
- const int Protocol=0x53504B07;
+ const int Protocol=0x53504B08;
  class Link {
   public IPEndPoint address;
   public long nonce;

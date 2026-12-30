@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using static UnityEngine.Vector3;
 using static UnityEngine.Mathf;
 using static UnityEngine.Input;
@@ -23,6 +23,10 @@ public partial class Park {
   testMode=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-parkTest")>=0;
   postcards=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-postcards")>=0;
   string[] args=System.Environment.GetCommandLineArgs();
+  if(System.Array.IndexOf(args,"-settingsCheck")>=0){
+   SetupPartners();checkingSpin=true;CheckSettings(System.Array.IndexOf(args,"-read")>=0);return;
+  }
+  if(System.Array.IndexOf(args,"-flipCheck")>=0){SetupPartners();checkingSpin=true;StartCoroutine(FlipCheck());return;}
   if(System.Array.IndexOf(args,"-soundCheck")>=0){
    SetupPartners();InitSound();StartCoroutine(CheckSound());return;
   }
@@ -30,7 +34,7 @@ public partial class Park {
    SetupPartners();roomTest=true;StartCoroutine(CheckAudio());return;
   }
   if(!postcards&&!testMode&&System.Array.IndexOf(args,"-poseCheck")<0&&System.Array.IndexOf(args,"-duelCheck")<0&&System.Array.IndexOf(args,"-coopCheck")<0){
-   SetupTeam();StartRoomTest(args);if(!roomTest){InitSound();Cursor.lockState=CursorLockMode.Locked;}return;
+   SetupTeam();StartRoomTest(args);if(!roomTest){liveOptions=true;ReadOptions(SettingsPaths());InitSound();Cursor.lockState=CursorLockMode.Locked;}return;
   }
   SetupPartners();
   if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-poseCheck")>=0){PoseCheck();return;}
@@ -50,24 +54,28 @@ public partial class Park {
  }
  void Mount(Webbing l,float s,int facing=1){
   facingSign=facing;
-  if(falling)rider.Reset();
+  if(rider.loose)rider.Reset();
+  ClearSpin();
   if(line!=null)line.Release();
   rider.Snap();ResetPose();
   last=line=l;mountId=(mountId+1)%256;
   if(rooms&&!InRound)foreach(var v in visitors)if(v.source==l&&Abs(v.body.s-s)<1.35f){
    float spot=FindSpot(l,s,-1);if(spot>=0)s=spot;
   }
-  startS=s;if(rooms&&l.Occupied)l.BeginRide(s);else l.Mount(s,.23f);
+  pumpMemory=0;startS=s;if(rooms&&l.Occupied)l.BeginRide(s);else l.Mount(s,.23f);
   fallTime=recover=pose=arm=turn=step=anchor=pitch=angular=mouse=groundV=orbit=yaw=travel=0;
-  orbit=yaw=facing<0?180:0;flight=impact=0;strapAt=Time.time+.4f;dropped=wasLoaded=false;
+  yaw=FacingYaw;SetLineView();flight=impact=0;strapAt=Time.time+.4f;dropped=wasLoaded=false;
   TapeHit(.52f);stepHeld=0;sway=0;angle=.026f;foot=stance=0;flipped=false;pos=line.Point;
  }
  void Leave(Vector3 landing){
-  if(falling)rider.Reset();
+  if(rider.loose)rider.Reset();
+  ClearSpin();
   if(line!=null)line.Release();
   line=null;pos=landing;pos.y=groundV=fallTime=0;recover=.67f;
  }
  void Update(){
+  if(checkingSpin)return;
+  if(saveAfter>=0&&Time.unscaledTime>=saveAfter)FlushOptions();
   if(rooms){
    PollRoom();if(!roomTest)VoiceTick();paused=menu!=0&&!connected;
    if(roomTest){RoomTest();return;}
@@ -81,24 +89,26 @@ public partial class Park {
   if(paused)return;
   float dt=Time.deltaTime;
 
-  if(GetKeyDown(KeyCode.H))help=!help;
+  if(GetKeyDown(KeyCode.H)){help=!help;ChangedOptions();}
   if(!InRound&&last!=null&&GetKeyDown(KeyCode.R))Mount(last,startS,facingSign);
   float dx=testMode?0:GetAxisRaw("Mouse X"),dy=testMode?0:GetAxisRaw("Mouse Y");
-  zoom=Clamp(zoom-mouseScrollDelta.y*.32f,2.2f,8);
-  bool look=postcards||GetKey(KeyCode.LeftAlt);
+  if(mouseScrollDelta.y!=0){zoom=Clamp(zoom-mouseScrollDelta.y*.32f,2.2f,8);ChangedOptions();}
+  bool look=postcards||GetKey(KeyCode.LeftAlt)||GetKey(KeyCode.RightAlt);
   if(line==null||look){
-   orbit+=dx*2;viewPitch=Clamp(viewPitch-dy*2,4,58);
+   RotateCamera(dx,dy,look&&!postcards);
   }else{
-   orbit=LerpAngle(orbit,facingSign<0?180:0,dt*5);
+
    Correct(dx);
-   float cap=Bed<.01f&&stance==0&&(GetKey(KeyCode.W)||GetKey(KeyCode.S))?.54f:1.62f;
-   pitch=Clamp(pitch+dy*.037f,-cap,cap);
+   float cap=Bed<.01f&&stance==0&&(GetKey(KeyCode.W)||GetKey(KeyCode.S))?.54f:5f;
+   if(falling)fallPull=Clamp(fallPull+dy*.0185f*fallSign,0,5);
+   else MousePitch(dy,cap);
   }
   if(falling){
    fallTime+=dt;
-   if(fallTime>1.65f){
+   if((fallTime>1.25f&&rider.Grounded)||fallTime>4f){
     Vector3 p=rider.Center;
-    p.x=line.x+(p.x<line.x?-1:1)*Max(.85f,Abs(p.x-line.x));Leave(p);
+    rider.StartStanding();
+    Leave(p);recover=.83f;
    }
    return;
   }
@@ -107,7 +117,7 @@ public partial class Park {
    Vector3 v=Quaternion.Euler(0,orbit,0)*ClampMagnitude(new Vector3(GetAxisRaw("Horizontal"),0,GetAxisRaw("Vertical")),1);
    if(recover>0)v=zero;
    if(v.sqrMagnitude>.01f)yaw=LerpAngle(yaw,Atan2(v.x,v.z)*Rad2Deg,dt*13);
-   if(GetKeyDown(KeyCode.Space)&&pos.y<=0)groundV=4.6f;
+   if(recover<=0&&GetKeyDown(KeyCode.Space)&&pos.y<=0)groundV=4.6f;
    groundV-=9.81f*dt;pos+=dt*(v*(GetKey(KeyCode.LeftShift)?6:3)+up*groundV);
    if(pos.y<=0){if(groundV< -2.6f)PlayFx("land",.79f);pos.y=groundV=0;}
    pos.x=Clamp(pos.x,-37,37);pos.z=Clamp(pos.z,-8,35);
@@ -129,6 +139,11 @@ public partial class Park {
    return;
   }
   if(GetKeyDown(KeyCode.F)){if(InRound&&game==1){Retire();return;}Leave(pos+right*.92f);return;}
+  if(Flipping){
+   if(shoulder&&GetKeyDown(KeyCode.Space))saveInput=1;
+   return;
+  }
+  if(queued>0&&line.vy>0&&fallDir==0&&stance==0&&foot==0&&Exposure<.24f){Capture().Render(rider,line);return;}
   if(GetKeyDown(KeyCode.Q))ChangeStance(1);
   if(GetKeyDown(KeyCode.E))ChangeStance(2);
 
@@ -138,6 +153,7 @@ public partial class Park {
  void Correct(float dx){mouse=Clamp(mouse+dx*.095f,-1,1);}
  bool coopCheck,duelCheck,observedFall;
  void FixedUpdate(){
+  if(checkingSpin)return;
   if(duelCheck){
    ticks++;
    if(ticks==490){
@@ -165,7 +181,14 @@ public partial class Park {
   if(paused)return;
   if(rooms){ContestTick(Time.fixedDeltaTime);TeamStep(Time.fixedDeltaTime);}
   else foreach(var l in lines)if(l.ringing)l.Ring(Time.fixedDeltaTime);
-  if(line==null||falling)return;
+  if(falling){
+   fallTuck=MoveTowards(fallTuck,AirModel.Target(fallPull),Time.fixedDeltaTime*3.4f);
+   rider.MuscleTone(rider.BodyFrame,fallTuck);
+   if(grazing)grazing=fallTime<.6f&&rider.RollOff(line);
+   return;
+  }
+  if(line==null)return;
+  line.returnSpeed=InRound?4f:4f*recenter;
   float dt=Time.fixedDeltaTime;
   bool tall=GetKey(KeyCode.Space),low=GetKey(KeyCode.LeftControl);
   if(postcards&&frames>=1375&&frames<1500)low=true;
@@ -173,7 +196,8 @@ public partial class Park {
   if(roomTest&&testIndex==5){low=Time.time%.96f<.48f;tall=!low;}else if(roomTest&&!cupTest&&roomFrames==0){low=guest&&Time.time%1<.4f;tall=guest&&!low;}
   if(duelCheck&&ticks<490){low=ticks%100<50;tall=!low;}
   if(InRound&&phase==1){angle=angular=mouse=0;return;}
-  Pump(tall,low,dt);
+  TrySpin(dt);
+  if(!Flipping)Pump(tall,low,dt);
   arm=MoveTowards(arm,tall?1.17f:low?-.75f:-.13f,dt*5);
   float risk=(foot==0?1:1.32f)*(1+pose);
   float speedFactor=testMode||duelCheck||coopCheck?1:InRound?3:loss;
@@ -194,19 +218,12 @@ public partial class Park {
   if(angle*(angle+angular*dt)<0)mouse*=.3f;
   angle+=angular*dt;
   mouse*=Exp(-dt*3.6f);
+  if(Flipping){SpinPhysics(dt,tall,low);return;}
   line.Stance(foot*facingSign,travel,Bed>.36f?2:stance,dt);
   line.Step(dt,.8425f+pose,angle*facingSign,lay>.3f?6f:2.1f);
   if(Abs(angle)<=.83f)TapeSound(dt);
   pos=line.Point;line.Draw();
-  if(Abs(angle)>.83f){
-   if(InRound&&game==1&&phase==2&&!retired){
-    localFalls++;
-    if(!guest)scores[0]--;
-    penaltyUntil=Time.unscaledTime+1.35f;
-   }
-   TapeHit(.82f,true);
-   line.Release();fallTime=.001f;rider.Fall(new Vector3(angle*2*facingSign+Clamp(line.vx,-1,1),line.vy,pitch*facingSign));
-  }
+  if(Abs(angle)>.83f)LoseBalance();
  }
  void LateUpdate(){
   SoundTick();
@@ -220,7 +237,9 @@ public partial class Park {
   if(postcards)Postcards();
  }
  
+ float pumpMemory;
  void Pump(bool tall,bool low,float dt){
+  pumpMemory=tall||low?.7f:Max(0,pumpMemory-dt);
   stroke=MoveTowards(stroke,tall?1:low?-1:0,dt*6.2f);
   float basePose=Lerp(tall?.065f:low?-.19f:0,-.39f,knee);
   float fall=SmoothStep(0,1,InverseLerp(.26f,.86f,lay));
@@ -231,6 +250,6 @@ public partial class Park {
   float pump=tall?.059f:low?-.014f:0;
   float targetPose=Lerp(Lerp(basePose,-.68f,seat),-.666f,lay>0?fall:Bed);
   targetPose+=pump*compact+Lerp(limbTravel,swing*.136f,knee)+(tall?.04f:low?-.04f:0)*knee;
-  pose=MoveTowards(pose,targetPose,dt*(lay>.26f?5:2.35f));
+  pose=MoveTowards(pose,targetPose,dt*(line!=null&&line.SoftLanding?1f:lay>.26f?5:2.35f));
  }
 }
