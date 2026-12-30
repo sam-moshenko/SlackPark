@@ -16,6 +16,7 @@ jobs:
     timeout-minutes: 55
     outputs:
       version: ${{ steps.version.outputs.number }}
+      digest: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -78,6 +79,7 @@ jobs:
           allowDirtyBuild: true
           versioning: None
       - name: Package only the Windows player
+        id: package
         run: |
           set -euo pipefail
           cd Online
@@ -86,6 +88,8 @@ jobs:
           test -s SlackPark_Data/Managed/Assembly-CSharp.dll
           test -s SlackPark_Data/StreamingAssets/Sound/coil.wav
           zip -qr ../SlackPark-v${{ steps.version.outputs.number }}-Windows.zip . -x '*BackUpThisFolder*' '*DoNotShip*' '*.pdb'
+          cd ..
+          echo "sha256=$(sha256sum SlackPark-v${{ steps.version.outputs.number }}-Windows.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-player
@@ -113,12 +117,38 @@ jobs:
             Write-Host "Passed $test"
           }
 
-  release:
+  provenance:
     needs: [build, test]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.build.outputs.version != '0.0.0'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: windows-player
+      - name: Check original build digest
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          FILE: SlackPark-v${{ needs.build.outputs.version }}-Windows.zip
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  $FILE" | sha256sum -c -
+      - name: Attest the tested ZIP
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: SlackPark-v${{ needs.build.outputs.version }}-Windows.zip
+          create-storage-record: false
+
+  release:
+    needs: [build, provenance]
+    runs-on: ubuntu-latest
+    permissions:
       contents: write
+      attestations: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -127,14 +157,50 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: windows-player
-      - name: Release on a VERSION change only
+          path: dist
+      - name: Verify provenance and prepare release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          file="SlackPark-v$NUMBER-Windows.zip"
+          unzip -tq "$file"
+          echo "$DIGEST  $file" > "$file.sha256"
+          sha256sum -c "$file.sha256"
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            if gh attestation verify "$file" -R "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/unity-windows.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners; then
+              break
+            fi
+            if [[ "$delay" == 30 ]]; then exit 1; fi
+          done
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          cat > notes.md <<EOF
+          Windows x64 · Unity Relay. Распакуйте ZIP и запустите SlackPark.exe.
+
+          [Сборка и тесты]($repo/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT) · [Исходники]($repo/tree/$GITHUB_SHA) · [Как проверить архив]($repo/blob/$GITHUB_SHA/README.md#verify)
+
+          SHA-256: `$DIGEST`
+
+          Проверка через GitHub CLI
+
+          ```powershell
+          gh attestation verify ./$file -R $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/unity-windows.yml --source-ref refs/heads/main --source-digest $GITHUB_SHA --deny-self-hosted-runners
+          ```
+          EOF
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish only on a VERSION change
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           if git diff --quiet HEAD^ HEAD -- VERSION; then exit 0; fi
-          file="SlackPark-v$NUMBER-Windows.zip"
-          unzip -tq "$file"
-          sha256sum "$file"
-          gh release create "v$NUMBER" "$file" --target "$GITHUB_SHA" --title "SlackPark v$NUMBER" --notes "Windows x64. Распакуйте ZIP и запустите SlackPark.exe. Исходники: $GITHUB_SHA."
+          file="dist/SlackPark-v$NUMBER-Windows.zip"
+          gh release create "v$NUMBER" "$file" "$file.sha256" --target "$GITHUB_SHA" \
+            --title "SlackPark v$NUMBER" --notes-file dist/notes.md
