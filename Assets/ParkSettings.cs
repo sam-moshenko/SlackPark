@@ -5,10 +5,10 @@ public partial class Park {
  [System.Serializable] class Options {
   public int version=1;
   public float noise=2,lossRate=3,assist=1,azimuth,elevation=8,distance=4;
-  public bool hints=true,quiet;
+  public bool hints=true,quiet,hideLineBar;
  }
  float recenter=1,orbitOffset,linePitch=8,saveAfter=-1;
- bool liveOptions;
+ bool liveOptions,hideLineBar;
  float FacingYaw=>facingSign<0?180:0;
  void SetLineView(){
   orbit=FacingYaw+orbitOffset;viewPitch=linePitch;
@@ -31,7 +31,7 @@ public partial class Park {
   bool ok;
   if(!read){
    Mount(lines[12],10,-1);RotateCamera(32,-7,true);zoom=5.5f;
-   gust=13;loss=9;recenter=.35f;muted=true;help=false;
+   gust=13;loss=9;recenter=.35f;muted=true;help=false;hideLineBar=true;
    ok=WriteOptions(paths)&&WriteOptions(paths);
   }else{
    ok=ReadOptions(paths);
@@ -39,7 +39,7 @@ public partial class Park {
    ok&=Abs(DeltaAngle(orbit,64))<.01f&&viewPitch==22&&zoom==5.5f;
    Mount(lines[12],10,-1);
    ok&=Abs(DeltaAngle(orbit,244))<.01f&&viewPitch==22;
-   ok&=gust==13&&loss==9&&Approximately(recenter,.35f)&&muted&&!help;
+   ok&=gust==13&&loss==9&&Approximately(recenter,.35f)&&muted&&!help&&hideLineBar;
    spinDir=1;MousePitch(40,5);ok&=Approximately(steer,.74f);ClearSpin();
    ok&=Approximately(Webbing.CenterStep(.5f,0,0,.05f),.5f)
     &&Approximately(Webbing.CenterStep(.5f,0,4,.05f),.3f)
@@ -52,7 +52,7 @@ public partial class Park {
     Path.Combine(Application.dataPath,"..","park-settings.json")};
  bool WriteOptions(string[] paths){
   var o=new Options{noise=gust,lossRate=loss,assist=recenter,azimuth=orbitOffset,elevation=linePitch,
-   distance=zoom,hints=help,quiet=muted};
+   distance=zoom,hints=help,quiet=muted,hideLineBar=this.hideLineBar};
   foreach(var path in paths){
    try{
     var temp=path+".new";
@@ -71,7 +71,7 @@ public partial class Park {
     if(o==null||o.version!=1||!float.IsFinite(o.noise+o.lossRate+o.assist+o.azimuth+o.elevation+o.distance))continue;
     gust=Clamp(o.noise,0,20);loss=Clamp(o.lossRate,.4f,30);recenter=Clamp(o.assist,0,2);
     orbitOffset=DeltaAngle(0,o.azimuth);linePitch=Clamp(o.elevation,4,58);zoom=Clamp(o.distance,2.2f,8);
-    help=o.hints;muted=o.quiet;SetLineView();return true;
+    hideLineBar=o.hideLineBar;help=o.hints;muted=o.quiet;SetLineView();return true;
    }catch(System.Exception e){Debug.LogWarning(e.Message);}
   }
   return false;

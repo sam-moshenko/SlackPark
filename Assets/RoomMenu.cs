@@ -39,10 +39,29 @@ public partial class Park {
    if(Button(400,395,185,"Закрыть"))Menu(0);
    return;
   }
-  if(Button(25,58,180,"Esc    Лобби",menu==1))Menu(1);
-  if(Button(215,58,180,"Сложность",menu==2))Menu(2);
-  if(Button(405,58,180,"Звук",menu==4))Menu(4);
-  if(menu==4){
+  if(Button(25,58,124,"Лобби",menu==1))Menu(1);
+  if(Button(157,58,150,"Управление",menu==5))Menu(5);
+  if(Button(315,58,146,"Сложность",menu==2))Menu(2);
+  if(Button(469,58,116,"Звук",menu==4))Menu(4);
+  if(menu==5){
+   Type(x+25,y+112,560,34,"На стропе",23,paper,true);
+   Type(x+343,y+112,241,34,"H   ·   Скрыть весь интерфейс",15,sea);
+   void Guide(int row,string key,string action){
+    float top=y+154+row*40;
+    Type(x+25,top,213,34,key,17,sea,true);
+    Type(x+238,top,350,34,action,17,paper);
+   }
+   Guide(0,"Мышь влево / вправо","Баланс");
+   Guide(1,"Мышь вверх / вниз","Группировка в полёте");
+   Guide(2,"Мышь к центру","Раскрыться перед приземлением");
+   Guide(3,"Вперёд / назад стоя","Чест / бэк");
+   Guide(4,"W в нидропе","Перейти в крук и обратно");
+   if(Button(25,358,560,hideLineBar?"Подсказки на стропе   ·   Выкл":"Подсказки на стропе   ·   Вкл",!hideLineBar)){
+    hideLineBar=!hideLineBar;
+    if(!hideLineBar)help=true;
+    ChangedOptions();
+   }
+  }else if(menu==4){
    for(int i=0;i<mix.Length;i++){
     float top=y+102+i*40;
     Type(x+26,top,190,36,channels[i],17,paper,true);

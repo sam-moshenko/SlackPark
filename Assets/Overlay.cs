@@ -59,7 +59,11 @@ public partial class Park {
   float w=Screen.width/scale,h=Screen.height/scale;
   GUI.matrix=Matrix4x4.Scale(Vector3.one*scale);
   if(pendingShot!=null&&Event.current.type==EventType.Repaint){RoomShot();return;}
-  if(menu!=0){DrawMenu(w,h);return;}
+  if(menu!=0){
+   DrawMenu(w,h);
+   if(menu!=3)LineBar(w,h,false);
+   return;
+  }
   var l=line??near;
   var panel=new Color(ink.r,ink.g,ink.b,.93f);
   if(paused){
@@ -100,8 +104,8 @@ public partial class Park {
    string cue=shoulder?(group>=.2f?"На плече  ·  Веди мышь обратно":saveInput<=.62f?"На плече  ·  Нажми Space":"Держи баланс до отскока"):
     Flipping?(line.vy<0&&AirModel.Phase(spin)>185&&AirModel.Phase(spin)<323&&group>=.2f?"На плечо  ·  Оставь группировку":$"Группировка {group*100:0}%  ·  Мышь обратно"):
     "Сальто  ·  На взлёте тяни дальше";
-   Tile(w/2-226,h-146,452,43,shoulder?sunlit:panel);
-   Type(w/2-225,h-146,450,43,cue,16,shoulder?ink:paper,true,true);
+   Tile(w/2-226,h-166,452,43,shoulder?sunlit:panel);
+   Type(w/2-225,h-166,450,43,cue,16,shoulder?ink:paper,true,true);
   }
   if(line!=null&&!falling&&blocked>0&&stopText=="Мало места"){
    Tile(w/2-212,99,424,38,panel,10);
@@ -118,12 +122,12 @@ public partial class Park {
    Type(x+10,h-149,36,34,falling?"R":"F",19,paper,true,true);
    Type(x+59,h-158,192,52,falling?"Повторить":"Встать на стропу",19,ink,true);
   }
-  string[] keys=line==null?groundHints:lineHints;
-  if(line!=null&&!falling){
-   lineHints[2]=stance==1&&fallDir==0?"W":"W/S";
-   lineHints[3]=stance==1&&fallDir==0?(wantsCrook?"Нидроп":"Крук"):"Шаг";
-   lineHints[9]=fallDir<0?"Зацеп / чилл":"Позы";
+  if(line!=null){
+   if(help&&!hideLineBar&&!falling)LineBar(w,h,true);
+   return;
   }
+  if(!help)return;
+  var keys=groundHints;
   float Width(string s){face.fontSize=16;face.fontStyle=FontStyle.Bold;return face.CalcSize(new GUIContent(s)).x;}
   float total=10;
   for(int i=0;i<keys.Length;i+=2)total+=Max(32,Width(keys[i])+18)+Width(keys[i+1])+29;
@@ -138,5 +142,27 @@ public partial class Park {
   }
  }
  readonly string[] groundHints={"WASD","Идти","Shift","Бег","Space","Прыжок","Мышь","Обзор","H","Скрыть","Esc","Лобби"};
- readonly string[] lineHints={"Мышь","Баланс","W/S","Шаг","Ctrl","Присед","Space","Вверх","Q/E","Позы","A/D","Поворот","Alt","Обзор","F","Сойти","R","Заново","H","Скрыть"};
+ void LineBar(float w,float h,bool contextual){
+  float start=w*.5f-534,top=h-115;
+  Tile(start,top,1068,96,new Color(ink.r,ink.g,ink.b,.96f),18);
+  void Hint(float x,int row,float width,string key,string action,bool mouseKey=false){
+   float y=top+11+row*42;
+   x+=start;
+   Tile(x,y,width,32,mouseKey?sea:paper,7);
+   Type(x,y,width,32,key,17,ink,true,true);
+   Type(x+width+9,y,155,32,action,17,paper,true);
+  }
+  bool kneeKey=contextual&&stance==1&&fallDir==0;
+  Hint(16,0,209,"Мышь влево / вправо","Баланс",true);
+  Hint(16,1,209,"Мышь вверх / вниз","Группировка",true);
+  Hint(394,0,62,kneeKey?"W":"W / S",kneeKey?(wantsCrook?"Нидроп":"Крук"):"Шаг");
+  Hint(394,1,62,"A / D","Поворот");
+  Hint(553,0,72,"Space","Вверх");
+  Hint(553,1,72,"Ctrl","Присед");
+  Hint(719,0,55,"Q / E",contextual&&fallDir<0?"Зацеп / чилл":"Позы");
+  Hint(719,1,55,"Alt","Обзор");
+  Hint(912,0,37,"F","Сойти");
+  if(contextual&&InRound)Hint(912,1,37,"H","Интерфейс");
+  else Hint(912,1,37,"R","Заново");
+ }
 }
