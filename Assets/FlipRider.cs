@@ -130,11 +130,51 @@ public partial class Rider {
    joints[i]=bone.position+(bone.rotation*Quaternion.Inverse(rot))*(joints[i]-old);
   }
  }
- public void Somersault(Vector3 center,float heading,float rotation,float tuck,float lean,bool brace,float vertical,float tapeY,float simDt){
+ // The upper back rests against the tape with the neck hanging clear of its edge.
+ public void BladePose(Vector3 center,float heading,float rotation,float lean,float control,float pump,float tapeY,float lift,float simDt){
+  if(supported)ReleaseShoulder(center);
+  BeginAirBlend(true);
+  var yaw=Quaternion.Euler(0,heading,0);
+  var f=yaw*forward;var r=yaw*right;
+  float tilt=DeltaAngle(180,rotation)*Deg2Rad;
+  float balance=Clamp(control-lean*.8f,-1,1)*Sign(r.x);
+  var edge=r*order;
+  var shoulder=center-edge*.158f;
+  shoulder.y=tapeY+lift+.135f;
+  var spine=(up*Cos(tilt)+f*(Sin(tilt)+.28f-.1f*pump)+edge*.14f+right*lean*.35f).normalized;
+  var hip=shoulder+spine*.47f;
+  var chest=shoulder-spine*.07f;
+  var facing=(-f+up*.35f).normalized;
+  Bone(0,hip,chest,.37f,.24f,facing);
+  var neck=down;
+  Bone(1,chest+neck*.02f,chest+neck*.292f,.226f,.22f,facing);
+  for(int j=0;j<2;j++){
+   int sign=j*2-1,i=2+j*3;
+   var a=hip+r*(sign*.103f);
+   float bend=.79f-.31f*pump;
+   Vector3 Leg(float t,float width)=>(up*Cos(t)+f*Sin(t)+r*(width*sign+balance*.32f)).normalized;
+   var k=a+.46f*Leg(tilt-bend,.14f);
+   var b=k+.46f*Leg(tilt+.46f-.15f*pump,.20f);
+   Bone(i,a,k,.155f,.166f,r);Bone(i+1,k,b,.12f,.126f,r);
+   var sole=Quaternion.LookRotation(-f,k-b);
+   var heel=b+sole*forward*.055f;
+   Bone(i+2,heel-sole*up*.09f,heel+sole*up*.012f,.138f,.277f,sole*forward);
+   var armRoot=shoulder+r*(sign*.20f);
+   float raise=.32f+pump*.68f+sign*balance*.58f;
+   var elbow=armRoot+.317f*(r*sign+up*raise+f*.24f).normalized;
+   var hand=elbow+.32f*(r*sign+up*(raise+.35f)+f*.58f).normalized;
+   Bone(8+j*2,armRoot,elbow,.134f,.134f,f);
+   Bone(9+j*2,elbow,hand,.095f,.095f,f);
+  }
+  BlendUnfold(center,simDt>0?simDt:Time.deltaTime);
+ }
+ public void Somersault(Vector3 center,float heading,float rotation,float tuck,float lean,bool brace,float vertical,float tapeY,float simDt,float prepare=0,int rear=-1){
   if(supported&&!brace)ReleaseShoulder(center);
   BeginAirBlend(true);
   Quaternion yaw=Quaternion.Euler(0,heading,0);
-  Quaternion q=Quaternion.AngleAxis(-lean*30,forward)*yaw*Quaternion.Euler(rotation,0,0);
+  bool lateral=Abs(Sin(heading*Deg2Rad))>.98f;
+  var axis=lateral?-right*Sign(Sin(heading*Deg2Rad)):yaw*right;
+  Quaternion q=Quaternion.AngleAxis(-lean*30,forward)*Quaternion.AngleAxis(rotation,axis)*yaw;
   var r=q*right;var f=q*forward;var u=q*up;
   var chestDir=(u+f*(.34f*tuck)).normalized;
   var hip=center-u*(.05f+.095f*tuck)-f*(.105f*tuck);
@@ -147,7 +187,8 @@ public partial class Rider {
    // the torso only once the shoulder can reach the line without burying the hips.
    float roll=SmoothStep(0,1,InverseLerp(.78f,.08f,Abs(chestDir.y)));
    var target=center-contact+right*Clamp(lean*.22f,-.08f,.08f);
-   target.y+=Min(0,tapeY+.135f-center.y);
+   // The tape is a lower bound, not a pin during a rebound.
+   target.y-=Clamp(center.y-tapeY-.135f,0,.075f);
    target*=roll;
    target.y=Max(target.y,tapeY+.095f-Min(hip.y,chest.y));
    supportShift=MoveTowards(supportShift,target,dt*2.8f);
@@ -162,12 +203,25 @@ public partial class Rider {
   Bone(1,chest+chestDir*.02f,chest+neck*.276f,.226f,.22f,f);
   for(int j=0;j<2;j++){
    int sign=2*j-1,i=2+j*3;
-   float split=sign*order*(1-tuck)*.25f;
+   float split=lateral?0:sign*order*(1-tuck)*.25f;
    Vector3 Limb(float radians)=>f*Sin(radians)-u*Cos(radians);
    var a=hip+sign*.103f*r;
-   var knee=a+.46f*(Limb(.39f+1.87f*tuck+split)+sign*r*.08f).normalized;
-   var ankle=knee+.46f*(Limb(-.39f+.23f*tuck+split)-sign*r*.12f).normalized;
+   var spread=lateral?sign*.13f*(1-tuck)*r:zero;
+   var knee=a+.46f*(Limb(.39f+1.87f*tuck+split)+sign*r*.08f+spread).normalized;
+   var ankle=knee+.46f*(Limb(-.39f+.23f*tuck+split)-sign*r*.12f+spread).normalized;
    var boot=q*Quaternion.Euler(32*tuck,0,0);
+   if(prepare!=0&&vertical<0&&!brace){
+    float ready=SmoothStep(0,1,InverseLerp(100,48,Abs(DeltaAngle(0,rotation))))*
+      SmoothStep(0,1,InverseLerp(1.35f,.48f,center.y-tapeY));
+    var ahead=yaw*forward;var outDir=yaw*right*sign;
+    bool hookLeg=prepare<0&&sign==rear;
+    Vector3 upper=hookLeg?down+outDir*.18f+ahead*.10f:ahead+outDir*.19f;
+    Vector3 lower=hookLeg?-ahead+up*.22f-outDir*.74f:prepare<0?down-ahead*.29f:ahead+up*.12f;
+    var bent=a+upper.normalized*.46f;
+    var toe=bent+lower.normalized*.46f;
+    knee=Lerp(knee,bent,ready);ankle=Lerp(ankle,toe,ready);
+    boot=Quaternion.Slerp(boot,hookLeg?HookBoot(bent,toe):yaw*Quaternion.Euler(prepare<0?0:-81,0,0),ready);
+   }
    Bone(i,a,knee,.155f,.166f,r);Bone(i+1,knee,ankle,.12f,.126f,r);
    var heel=ankle+boot*forward*.055f;
    Bone(i+2,heel-boot*up*.09f,heel+boot*up*.012f,.138f,.277f,boot*forward);

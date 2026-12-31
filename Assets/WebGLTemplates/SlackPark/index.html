@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slack Park</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#102e39;color:#fff7e1;font:16px system-ui,sans-serif;overflow:hidden}
+canvas,main{position:fixed;inset:0;width:100%;height:100%;outline:none}
+main{display:grid;place-items:center;background:linear-gradient(#78c5df,#f7e8bd 78%);isolation:isolate;overflow:auto}
+main[hidden]{display:none}svg{position:absolute;bottom:0;width:100%;height:81%;z-index:-1}
+section{margin:20px;padding:clamp(20px,5vw,52px);max-width:530px;background:#102e39;border-radius:24px;box-shadow:0 12px 44px #08253436}
+h1{font-size:clamp(34px,6vw,59px);line-height:1;letter-spacing:-.05em;margin:0 0 24px}span{color:#ffbd4d}
+p{line-height:1.55;margin:12px 0}strong{color:#9ae3d0}button{font:inherit;font-weight:700;border:none;border-radius:12px;background:#ffbd4d;color:#102e39;cursor:pointer;width:100%;padding:15px;margin-top:12px}
+button:disabled{background:#9ae3d0;cursor:wait}small{display:block;color:#9ae3d0;margin-top:18px}#error{overflow-wrap:anywhere;max-height:120px;overflow:auto}
+</style>
+<canvas tabindex="0" id="unity-canvas"></canvas>
+<main id="cover">
+<svg viewBox="0 0 1400 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<path fill="#6293a2" d="M0 265 164 102 295 237 481 39 760 296 986 135 1050 180 1190 60 1400 255V600H0Z"/>
+<path fill="#fff7e1" d="M72 194 164 102 245 186 169 150 150 177 127 155ZM382 144 481 39 604 152 497 106 477 144 461 107ZM1115 125 1190 60 1286 149 1186 105 1173 119 1163 101Z"/>
+<path fill="#397775" d="M0 244 234 312 336 281 805 411 1220 257 1400 295V600H0Z"/>
+<path fill="#92b75c" d="M0 412Q420 505 848 415T1400 423V600H0Z"/>
+<path fill="none" stroke="#153b43" stroke-width="21" d="M170 520V270M1230 520V270"/>
+<path fill="none" stroke="#ffad3b" stroke-width="9" d="M170 305Q700 489 1230 305"/>
+</svg>
+<section><h1>Slack <span>Park</span></h1>
+<p><strong>WASD</strong> · идти по парку<br><strong>F</strong> · встать на стропу или сойти<br><strong>Мышь</strong> · баланс и группировка<br><strong>Ctrl / пробел</strong> · раскачка</p>
+<p><strong>Tab</strong> · меню и управление<br><strong>Esc</strong> · освободить мышь</p>
+<small>Нужны мышь и клавиатура. Кликни по игре, чтобы вернуть управление.</small>
+<button id="start">Загрузить игру</button><select id="voiceInput" aria-label="Микрофон для игры" hidden style="margin-top:8px;width:100%;padding:7px;border-radius:9px;background:#fff7e1;color:#102e39"></select><button id="checkMic" style="background:#28505d;color:white;padding:9px" title="5 секунд, без передачи в комнату">Проверить микрофон</button>
+<output id="micInfo" style="display:block;font-size:13px;margin-top:6px;color:#9ae3d0;overflow-wrap:anywhere">Проверка на 5 секунд без передачи звука в комнату</output><div role="alert" id="error"></div></section>
+</main>
+<link rel="stylesheet" href="mobile.css?v=10">
+<script src="voice.js?v=10"></script>
+<script src="mobile.js?v=11"></script>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+const canvas=document.querySelector('canvas'),start=document.querySelector('#start'),cover=document.querySelector('main');
+let game;
+function play(){
+ cover.hidden=true;canvas.focus();
+ if(ParkTouch.enter())return;
+ try{canvas.requestPointerLock()?.catch(()=>{});}catch{}
+}
+start.onclick=async()=>{
+ if(game){play();return}
+ ParkTouch.prepare();
+ start.disabled=true;
+ try{
+  game=await createUnityInstance(canvas,{
+#if PROGRESSIVE_ASSET_LOADING
+   primaryDataUrls: {{{ JSON.stringify(PRIMARY_DATA_FILES) }}},
+   secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
+#else
+   dataUrl:"Build/{{{ DATA_FILENAME }}}",
+#endif
+   frameworkUrl:"Build/{{{ FRAMEWORK_FILENAME }}}",codeUrl:"Build/{{{ CODE_FILENAME }}}",
+   companyName: {{{ JSON.stringify(COMPANY_NAME) }}},productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+   productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},streamingAssetsUrl:"StreamingAssets",
+   autoSyncPersistentDataPath:true,devicePixelRatio:Math.min(devicePixelRatio,1.5)
+  },p=>start.textContent='Загрузка · '+Math.floor(100*p)+'%');
+  start.textContent='Войти в парк';start.disabled=false;
+ }catch(e){
+  document.querySelector('#error').textContent=String(e);start.disabled=false;
+  start.textContent='Повторить';start.onclick=()=>location.reload()
+ }
+};
+window.addEventListener('keydown',e=>{if(cover.hidden&&e.code==='Tab')e.preventDefault()},true);
+</script>
+</html>

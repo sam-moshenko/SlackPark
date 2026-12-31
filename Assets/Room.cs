@@ -15,7 +15,9 @@ public partial class Park {
  static long Nonce()=>BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0);
  void OpenRoom(){
   try{
+#if !UNITY_WEBGL || UNITY_EDITOR
    socket=new UdpClient(0);socket.Client.Blocking=false;
+#endif
    NewRoom();
 #if SLACK_RELAY
    if(!string.IsNullOrEmpty(Application.cloudProjectId)&&!Application.isBatchMode)RelayRoom();
@@ -32,7 +34,11 @@ public partial class Park {
 #if SLACK_RELAY
   internet?"Моя комната  ·  Unity Relay":
 #endif
+#if UNITY_WEBGL && !UNITY_EDITOR
+  "Парк  ·  без сети";
+#else
   "Моя комната  ·  LAN / VPN";
+#endif
  void NewRoom(){
   ResetCrew();
 #if SLACK_RELAY
@@ -41,7 +47,7 @@ public partial class Park {
   if(guest)foreach(var b in helpers)b.Hide();
   connected=guest=joining=false;endpoint=null;latest=outgoing=0;
   token=Nonce();session=0;
-  if(socket==null)return;
+  if(socket==null){code="";return;}
   addresses.Clear();
   IPAddress ip=IPAddress.Loopback;
   try{
@@ -55,7 +61,7 @@ public partial class Park {
   notice="Лобби создано";
  }
  void Join(string value){
-  if(socket==null||connected||joining)return;
+  if(connected||joining)return;
 #if SLACK_RELAY
   if(changing)return;
   if(!value.Contains("#")&&value.Trim().Length>0){
@@ -63,6 +69,7 @@ public partial class Park {
    RelayRoom(value.Trim().ToUpperInvariant());return;
   }
 #endif
+  if(socket==null){notice="Введи код Relay";return;}
   var s=value.Trim().Split(':','#');
   if(s.Length!=3||!IPAddress.TryParse(s[0],out var addr)||addr.AddressFamily!=AddressFamily.InterNetwork||
      !ushort.TryParse(s[1],out var port)||port<1024||!long.TryParse(s[2],System.Globalization.NumberStyles.HexNumber,null,out var key)||key==token){
@@ -75,7 +82,7 @@ public partial class Park {
   ResetCrew();endpoint=new IPEndPoint(addr,port);guest=joining=true;received=Time.realtimeSinceStartup;
   token=key;session=Nonce();code=value.Trim();latest=outgoing=0;notice="Подключение…";
  }
- const int Protocol=0x53504B08;
+ const int Protocol=0x53504B0B;
  class Link {
   public IPEndPoint address;
   public long nonce;
@@ -96,8 +103,13 @@ public partial class Park {
   }
   me=0;ResetContest();
  }
+ bool RoomReady=>socket!=null
+#if SLACK_RELAY
+  ||internet
+#endif
+  ;
  void SendRoom(bool bye=false){
-  if(socket==null)return;
+  if(!RoomReady)return;
   if(guest){if(endpoint!=null)SendTo(0,bye);return;}
   for(int i=1;i<4;i++)if(links[i]!=null)SendTo(i,bye);
  }
@@ -129,6 +141,7 @@ public partial class Park {
      w.Write((byte)(b.down?2:b.body==null?0:1));
      if(b.body!=null)b.move.Write(w);
     }
+    WriteDrive(w,phase==0&&leader==me);
    }
   }
 #if SLACK_RELAY
@@ -137,7 +150,7 @@ public partial class Park {
   try{socket.Send(stream.GetBuffer(),(int)stream.Length,guest?endpoint:link.address);}catch(SocketException){}
  }
  void Disconnect(){SendRoom(true);NewRoom();}
- void OnDestroy(){if(menu==4)SaveMix();ResetVoice();if(socket!=null){SendRoom(true);socket.Close();socket=null;
+ void OnDestroy(){if(menu==4)SaveMix();ResetVoice();if(RoomReady){SendRoom(true);socket?.Close();socket=null;
 #if SLACK_RELAY
   StopRelay();
 #endif
@@ -188,7 +201,7 @@ public partial class Park {
     for(int i=0;i<wave.Length;i++)wave[i]=r.ReadInt16();
     var mine=framesNet[me];
     if(line==lines[lane]&&mine.lane==lane&&mine.round==mountId&&!falling){
-     line.ApplyWave(wave);line.Reconcile(mine.height,mine.velocity);
+     line.ApplyWave(wave);if(!directed)line.Reconcile(mine.height,mine.velocity);
     }
    }
    ReadContest(r);
@@ -200,13 +213,14 @@ public partial class Park {
     }else if(status==2){if(b.body!=null)b.Drop();}
     else if(b.round>=0)b.Hide();
    }
+   ReadDrive(r,out cupAlong,out cupAcross);
    latest=seq;received=now;
   }
   if(!connected){notice="Игрок подключён";Debug.Log("Room connected "+me);}
   connected=true;joining=false;
  }
  void PollRoom(){
-  if(socket==null)return;
+  if(!RoomReady)return;
   float now=Time.realtimeSinceStartup;
 #if SLACK_RELAY
   if(changing)return;

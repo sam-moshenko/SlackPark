@@ -17,9 +17,13 @@ public partial class Park {
   if(phase!=0){
    string title=phase==1?"Старт через "+CeilToInt(timer):phase==3?(winner<0?"Ничья":("Победа   ·   "+NameOf(winner))):games[game]+"    "+CeilToInt(timer)+" с";
    if(game==1&&phase==2){
-    Tile(w/2-272,18,544,121,panel,18);
-    Type(w/2-270,22,540,36,tricks[trick],26,sunlit,true,true);
-    Type(w/2-270,59,540,25,tips[trick]+"   ·   до 20 очков",16,sea,false,true);
+    float yTask=h*.5f-133;
+    int goal=TargetFor(me);
+    string stepLabel=trick<FirstCombo?"":(comboMask&(1<<me))==0?"1/2  ":"2/2  ";
+    Tile(w/2-244,yTask,488,72,panel,18);
+    Tile(w/2-261,18,522,35,panel);
+    Type(w/2-240,yTask+2,480,36,tricks[trick],26,sunlit,true,true);
+    Type(w/2-240,yTask+39,480,25,stepLabel+tips[goal],16,sea,false,true);
     if(InRound&&Time.unscaledTime<penaltyUntil){
      Tile(w/2-118,147,236,34,Tint("fc926d"));
      Type(w/2-118,147,236,34,"Падение   −1",18,ink,true,true);
@@ -34,7 +38,7 @@ public partial class Park {
    string score="";
    for(int i=0;i<7;i++)if(i<4?(roster&(1<<i))!=0:i<4+cpu)
     score+=NameOf(i)+" "+((alive&(1<<i))==0?"×":game==1?scores[i].ToString():"•")+"    ";
-   Type(w/2-261,game==1&&phase==2?92:64,522,29,score,16,paper,true,true);
+   Type(w/2-261,game==1&&phase==2?21:64,522,29,score,16,paper,true,true);
    return;
   }
   if(line==null){
@@ -54,14 +58,19 @@ public partial class Park {
   if(menu==0&&Event.current.type!=EventType.Repaint)return;
 
   if(!help&&menu==0&&!paused&&phase==0&&!AtBoard)return;
-  face??=new GUIStyle(GUI.skin.label){padding=new RectOffset(),wordWrap=false};
+  if(face==null){
+   face=new GUIStyle(GUI.skin.label){padding=new RectOffset(),wordWrap=false};
+#if UNITY_WEBGL && !UNITY_EDITOR
+   face.font=Resources.Load<Font>("Inter-Regular");
+#endif
+  }
   float scale=Min(Screen.width/1190f,Screen.height/840f);
   float w=Screen.width/scale,h=Screen.height/scale;
   GUI.matrix=Matrix4x4.Scale(Vector3.one*scale);
   if(pendingShot!=null&&Event.current.type==EventType.Repaint){RoomShot();return;}
   if(menu!=0){
    DrawMenu(w,h);
-   if(menu!=3)LineBar(w,h,false);
+   if(menu!=3&&menu!=6)LineBar(w,h,false);
    return;
   }
   var l=line??near;
@@ -84,7 +93,7 @@ public partial class Park {
   GUIUtility.RotateAroundPivot(45,new Vector2(66,62));
   Tile(57,57,15,15,ink,2);Tile(67,49,12,12,ink,2);GUI.matrix=normal;
   Type(104,33,165,32,"SLACK PARK",21,paper,true);
-  Type(105,62,163,24,falling&&InRound&&game==1?"Падение  −1":falling?"Падение":line==null?"Альпийский луг":Flipping?(shoulder?"На плече":$"Сальто {spin:0}°"):blocked>0?stopText:line.airborne?"В полёте":PositionName,16,sea);
+  Type(105,62,163,24,falling&&InRound&&game==1?"Падение  −1":falling?"Падение":line==null?"Альпийский луг":Flipping?(blade?"На плече":shoulder?"Рэгдолл":Crosswise?$"Боковое {spin:0}°":$"Сальто {spin:0}°"):blocked>0?stopText:Hanging?PositionName:line.airborne?"В полёте":PositionName,16,sea);
   if(l!=null){
    float x=w-337;
    Tile(x,26,309,72,panel,17);
@@ -99,10 +108,21 @@ public partial class Park {
    Stat(0,"Длина",l.length+" м");Stat(1,"Высота",$"{l.height*100:0} см");Stat(2,line==null?"Преднатяг":"Натяг",$"{l.tension/1000:0.0} кН");
   }
   if(rooms)CupHUD(w,h,panel);
+  if(help&&!hideLineBar&&!falling&&line!=null&&launch.armed&&launch.age<.30f&&
+     (InRound?cupAlong+cupAcross:jumpAlong+jumpAcross)>0){
+   bool taking=launch.age<.09f;
+   Tile(w/2-81,h-204,162,31,taking?sunlit:panel,12);
+   Type(w/2-81,h-204,162,31,taking?"Толчок":"Направление взято",14,taking?ink:sea,true,true);
+  }
   if(connected)VoiceHUD(panel);
-  if(!falling&&line!=null&&(Flipping||queued>0||Abs(pitch)>1.42f)){
-   string cue=shoulder?(group>=.2f?"На плече  ·  Веди мышь обратно":saveInput<=.62f?"На плече  ·  Нажми Space":"Держи баланс до отскока"):
-    Flipping?(line.vy<0&&AirModel.Phase(spin)>185&&AirModel.Phase(spin)<323&&group>=.2f?"На плечо  ·  Оставь группировку":$"Группировка {group*100:0}%  ·  Мышь обратно"):
+  if(help&&!hideLineBar&&!falling&&line!=null&&!Flipping&&queued==0&&Abs(pitch)<=1.42f&&(Hanging||stance==0||stance==2)&&Bed==0){
+   string info=Hanging?(hangSide!=0?"Q   Нидроп   ·   Чест с подлётом":"Вперёд   Чест")+"   ·   Назад   Бэк   ·   На взлёте тяни дальше для сальто":Crosswise&&stance==0?"W / S   Шаг с наклоном     ·     Мышь вверх / вниз на взлёте   Боковое сальто":"W + S   Korean     ·     A + W / W + D   Buttbounce";
+
+   Tile(w/2-360,h-163,720,38,panel);
+   Type(w/2-356,h-163,712,38,info,16,sea,true,true);
+  }else if(!falling&&line!=null&&(Flipping||queued>0||Abs(pitch)>1.42f)){
+   string cue=blade?"Вперёд · чест     Назад · бэк     Space / Ctrl":airSeat!=0?(airSeat==1?"Посадка · нидроп":"Посадка · сит"):shoulder?(retrySpin?"Докрутка · раскройся на отскоке":"Раскройся · Q / E посадка · Space докрутка"):
+    Flipping?(line.vy<0&&Abs(AirModel.Phase(spin)-180)<50?"Плечо · раскройся на пол-оборота":$"Группировка {group*100:0}% · Q нидроп · E сит"):
     "Сальто  ·  На взлёте тяни дальше";
    Tile(w/2-226,h-166,452,43,shoulder?sunlit:panel);
    Type(w/2-225,h-166,450,43,cue,16,shoulder?ink:paper,true,true);
@@ -155,11 +175,16 @@ public partial class Park {
   bool kneeKey=contextual&&stance==1&&fallDir==0;
   Hint(16,0,209,"Мышь влево / вправо","Баланс",true);
   Hint(16,1,209,"Мышь вверх / вниз","Группировка",true);
-  Hint(394,0,62,kneeKey?"W":"W / S",kneeKey?(wantsCrook?"Нидроп":"Крук"):"Шаг");
-  Hint(394,1,62,"A / D","Поворот");
+  if(contextual&&Hanging)Hint(394,0,62,"E","Сит");
+  else Hint(394,0,62,kneeKey?"W":"W / S",kneeKey?(wantsCrook?"Нидроп":"Крук"):"Шаг");
+  if(contextual&&Hanging)Hint(394,1,62,"H","Скрыть");
+  else Hint(394,1,62,"A / D","Поворот");
   Hint(553,0,72,"Space","Вверх");
   Hint(553,1,72,"Ctrl","Присед");
-  Hint(719,0,55,"Q / E",contextual&&fallDir<0?"Зацеп / чилл":"Позы");
+  if(contextual&&Hanging&&hangSide!=0)Hint(719,0,55,"Q","Нидроп");
+  else if(contextual&&Hanging)Hint(719,0,55,"Esc","Меню");
+  else if(contextual&&crook)Hint(719,0,55,"Q / E","Фит / сит");
+  else Hint(719,0,55,"Q / E",contextual&&fallDir<0?"Зацеп / чилл":"Позы");
   Hint(719,1,55,"Alt","Обзор");
   Hint(912,0,37,"F","Сойти");
   if(contextual&&InRound)Hint(912,1,37,"H","Интерфейс");

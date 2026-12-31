@@ -1,8 +1,11 @@
-﻿using UnityEngine;
+using UnityEngine;
 using static UnityEngine.Vector3;
 using static UnityEngine.Mathf;
 using static UnityEngine.Input;
 public partial class Park {
+#if UNITY_WEBGL && !UNITY_EDITOR
+ [System.Runtime.InteropServices.DllImport("__Internal")] static extern float ParkSwipe();
+#endif
  Camera cam; Rider rider;
  Webbing line,near,last;
  Vector3 pos=new(.65f,0,-4.65f),focus;
@@ -26,6 +29,8 @@ public partial class Park {
   if(System.Array.IndexOf(args,"-settingsCheck")>=0){
    SetupPartners();checkingSpin=true;CheckSettings(System.Array.IndexOf(args,"-read")>=0);return;
   }
+  if(System.Array.IndexOf(args,"-jumpCheck")>=0){SetupPartners();checkingSpin=true;CheckJumps();return;}
+  if(System.Array.IndexOf(args,"-hangCheck")>=0){SetupPartners();checkingSpin=true;HangCheck();return;}
   if(System.Array.IndexOf(args,"-flipCheck")>=0){SetupPartners();checkingSpin=true;StartCoroutine(FlipCheck());return;}
   if(System.Array.IndexOf(args,"-soundCheck")>=0){
    SetupPartners();InitSound();StartCoroutine(CheckSound());return;
@@ -34,7 +39,7 @@ public partial class Park {
    SetupPartners();roomTest=true;StartCoroutine(CheckAudio());return;
   }
   if(!postcards&&!testMode&&System.Array.IndexOf(args,"-poseCheck")<0&&System.Array.IndexOf(args,"-duelCheck")<0&&System.Array.IndexOf(args,"-coopCheck")<0){
-   SetupTeam();StartRoomTest(args);if(!roomTest){liveOptions=true;ReadOptions(SettingsPaths());InitSound();Cursor.lockState=CursorLockMode.Locked;}return;
+   SetupTeam();StartRoomTest(args);if(!roomTest){liveOptions=true;ReadOptions(SettingsPaths());InitSound();if(Application.platform!=RuntimePlatform.WebGLPlayer)Cursor.lockState=CursorLockMode.Locked;}return;
   }
   SetupPartners();
   if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-poseCheck")>=0){PoseCheck();return;}
@@ -55,7 +60,7 @@ public partial class Park {
  void Mount(Webbing l,float s,int facing=1){
   facingSign=facing;
   if(rider.loose)rider.Reset();
-  ClearSpin();
+  ClearLaunch();ClearSpin();
   if(line!=null)line.Release();
   rider.Snap();ResetPose();
   last=line=l;mountId=(mountId+1)%256;
@@ -69,17 +74,27 @@ public partial class Park {
  }
  void Leave(Vector3 landing){
   if(rider.loose)rider.Reset();
-  ClearSpin();
+  ClearLaunch();ClearSpin();
   if(line!=null)line.Release();
   line=null;pos=landing;pos.y=groundV=fallTime=0;recover=.67f;
  }
+ float groundStride,groundCrouch;
+ static void GroundPose(Rider avatar,Vector3 p,Quaternion rot,float a,float crouch,float rise){
+  avatar.Pose(p+up*(.92f-.56f*rise-.33f*crouch),rot,0,.28f*rise,-1.41f,
+   p+rot*(left*.136f+forward*a*.27f)+up*Max(0,a*.14f),
+   p+rot*(right*.136f-forward*a*.27f)+up*Max(0,-a*.14f),0,0,0,a);
+ }
  void Update(){
   if(checkingSpin)return;
+  float swipeY=100;
+#if UNITY_WEBGL && !UNITY_EDITOR
+  swipeY=ParkSwipe();
+#endif
   if(saveAfter>=0&&Time.unscaledTime>=saveAfter)FlushOptions();
   if(rooms){
    PollRoom();if(!roomTest)VoiceTick();paused=menu!=0&&!connected;
    if(roomTest){RoomTest();return;}
-   if(GetKeyDown(KeyCode.Escape)){Menu(menu==0?1:0);return;}
+   if(GetKeyDown(KeyCode.Escape)||Application.platform==RuntimePlatform.WebGLPlayer&&GetKeyDown(KeyCode.Tab)){Menu(menu==0?1:0);return;}
    if(ContestInput())return;
    if(menu!=0&&!falling)return;
   }else if(GetKeyDown(KeyCode.Escape)){
@@ -91,6 +106,7 @@ public partial class Park {
 
   if(GetKeyDown(KeyCode.H)){help=!help;ChangedOptions();}
   if(!InRound&&last!=null&&GetKeyDown(KeyCode.R))Mount(last,startS,facingSign);
+  if(Application.platform==RuntimePlatform.WebGLPlayer&&GetMouseButtonDown(0))Cursor.lockState=CursorLockMode.Locked;
   float dx=testMode?0:GetAxisRaw("Mouse X"),dy=testMode?0:GetAxisRaw("Mouse Y");
   if(mouseScrollDelta.y!=0){zoom=Clamp(zoom-mouseScrollDelta.y*.32f,2.2f,8);ChangedOptions();}
   bool look=postcards||GetKey(KeyCode.LeftAlt)||GetKey(KeyCode.RightAlt);
@@ -100,7 +116,11 @@ public partial class Park {
 
    Correct(dx);
    float cap=Bed<.01f&&stance==0&&(GetKey(KeyCode.W)||GetKey(KeyCode.S))?.54f:5f;
-   if(falling)fallPull=Clamp(fallPull+dy*.0185f*fallSign,0,5);
+   if(swipeY!=100){
+    float drag=swipeY*(Flipping||falling||line.airborne||line.vy>.25f?9f:5f);
+    if(falling)fallPull=Clamp(fallPull+drag*fallSign,0,5);
+    else PitchInput(drag,cap);
+   }else if(falling)fallPull=Clamp(fallPull+dy*.0185f*fallSign,0,5);
    else MousePitch(dy,cap);
   }
   if(falling){
@@ -132,23 +152,27 @@ public partial class Park {
    if(pos.y<=0&&FloorToInt(walk/PI)!=strideIndex)
     PlayFx(strideIndex%2==0?"grass1":"grass2",sprint?.84f:.57f,1+.085f*Sin(walk*2.68f));
    var stride=Quaternion.Euler(0,yaw,0);
-   float a=Sin(walk)*v.magnitude;
-   rider.Pose(pos+up*(.92f-.56f*recover-(GetKey(KeyCode.LeftControl)?.33f:0)),stride,0,.28f*recover,-1.41f,
-    pos+stride*(left*.136f+forward*a*.27f)+up*Max(0,a*.14f),
-    pos+stride*(right*.136f-forward*a*.27f)+up*Max(0,-a*.14f),0,0,0,a);
+   groundStride=Sin(walk)*v.magnitude;
+   groundCrouch=GetKey(KeyCode.LeftControl)?1:0;
+   GroundPose(rider,pos,stride,groundStride,groundCrouch,recover);
    return;
   }
   if(GetKeyDown(KeyCode.F)){if(InRound&&game==1){Retire();return;}Leave(pos+right*.92f);return;}
   if(Flipping){
-   if(shoulder&&GetKeyDown(KeyCode.Space))saveInput=1;
+   if(shoulder&&GetKeyDown(KeyCode.Space))retrySpin=true;
+   if(GetKeyDown(KeyCode.E))SelectAirSeat(2);
+   if(GetKeyDown(KeyCode.Q))SelectAirSeat(1);
    return;
   }
-  if(queued>0&&line.vy>0&&fallDir==0&&stance==0&&foot==0&&Exposure<.24f){Capture().Render(rider,line);return;}
+  if(queued>0&&!GetKey(KeyCode.W)&&!GetKey(KeyCode.S)&&line.vy>0&&fallDir==0&&stance==0&&foot==0&&(Exposure<.24f||Crosswise)){Capture().Render(rider,line);return;}
   if(GetKeyDown(KeyCode.Q))ChangeStance(1);
   if(GetKeyDown(KeyCode.E))ChangeStance(2);
 
 
-  OnTape(dt,GetKey(KeyCode.W)?1:GetKey(KeyCode.S)?-1:0,GetAxisRaw("Horizontal"));
+  int key=GetKey(KeyCode.W)?1:GetKey(KeyCode.S)?-1:0;
+  float horizontal=GetAxisRaw("Horizontal");
+  SeatKeys(dt,ref key,ref horizontal);
+  OnTape(dt,key,horizontal);
  }
  void Correct(float dx){mouse=Clamp(mouse+dx*.095f,-1,1);}
  bool coopCheck,duelCheck,observedFall;
@@ -188,22 +212,28 @@ public partial class Park {
    return;
   }
   if(line==null)return;
-  line.returnSpeed=InRound?4f:4f*recenter;
+  line.returnSpeed=4f*(InRound?cupAssist:recenter);
   float dt=Time.fixedDeltaTime;
-  bool tall=GetKey(KeyCode.Space),low=GetKey(KeyCode.LeftControl);
+  bool tall=GetKey(KeyCode.Space),low=GetKey(KeyCode.LeftControl)||Application.platform==RuntimePlatform.WebGLPlayer&&GetKey(KeyCode.LeftShift);
   if(postcards&&frames>=1375&&frames<1500)low=true;
   if(menu!=0)tall=low=false;
   if(roomTest&&testIndex==5){low=Time.time%.96f<.48f;tall=!low;}else if(roomTest&&!cupTest&&roomFrames==0){low=guest&&Time.time%1<.4f;tall=guest&&!low;}
   if(duelCheck&&ticks<490){low=ticks%100<50;tall=!low;}
   if(InRound&&phase==1){angle=angular=mouse=0;return;}
-  TrySpin(dt);
+  if(!AdvanceJump(dt))return;
+  SampleLaunch(dt);
+  HangTick(dt,tall);
+  if(TrySpin(dt)){
+   if(GetKey(KeyCode.E))SelectAirSeat(2);
+   if(GetKey(KeyCode.Q))SelectAirSeat(1);
+  }
   if(!Flipping)Pump(tall,low,dt);
   arm=MoveTowards(arm,tall?1.17f:low?-.75f:-.13f,dt*5);
   float risk=(foot==0?1:1.32f)*(1+pose);
-  float speedFactor=testMode||duelCheck||coopCheck?1:InRound?3:loss;
+  float speedFactor=testMode||duelCheck||coopCheck?1:InRound?cupLoss:loss;
   float gravity=risk*(2.45f+1.8f*Abs(angle))*speedFactor;
   float time=InRound?roundClock:Time.time;
-  float noise=(testMode||duelCheck||coopCheck?.22f:InRound?2:gust)*(.23f*Sin(time*2.17f)+.14f*Sin(time*5.31f)+.10f*Sin(time*.89f));
+  float noise=(testMode||duelCheck||coopCheck?.22f:InRound?cupGust:gust)*(.23f*Sin(time*2.17f)+.14f*Sin(time*5.31f)+.10f*Sin(time*.89f));
   float catching=1-SmoothStep(0,1,InverseLerp(.08f,.38f,Abs(angle)));
   float damping=(3.1f+catching*3.2f)/Sqrt(speedFactor);
   float torque=mouse*(6f+15f*Clamp01(-Sign(angle)*Sign(mouse)*Abs(angle)*2));
@@ -219,8 +249,9 @@ public partial class Park {
   angle+=angular*dt;
   mouse*=Exp(-dt*3.6f);
   if(Flipping){SpinPhysics(dt,tall,low);return;}
-  line.Stance(foot*facingSign,travel,Bed>.36f?2:stance,dt);
-  line.Step(dt,.8425f+pose,angle*facingSign,lay>.3f?6f:2.1f);
+  line.Stance(foot*facingSign,travel,Bed>.36f?2:stance,dt,Crosswise);
+  StepRider(dt,.8425f+pose,angle*facingSign,lay>.3f?6f:2.1f);
+  if(line.missed){LoseBalance();return;}
   if(Abs(angle)<=.83f)TapeSound(dt);
   pos=line.Point;line.Draw();
   if(Abs(angle)>.83f)LoseBalance();
@@ -250,6 +281,7 @@ public partial class Park {
   float pump=tall?.059f:low?-.014f:0;
   float targetPose=Lerp(Lerp(basePose,-.68f,seat),-.666f,lay>0?fall:Bed);
   targetPose+=pump*compact+Lerp(limbTravel,swing*.136f,knee)+(tall?.04f:low?-.04f:0)*knee;
+  if(entry&&snapped||unweight>0)targetPose=-.68f;
   pose=MoveTowards(pose,targetPose,dt*(line!=null&&line.SoftLanding?1f:lay>.26f?5:2.35f));
  }
 }

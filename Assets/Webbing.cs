@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using static UnityEngine.Mathf;
 
 // Transverse string with fixed anchors. Coordinates are metres, seconds and newtons.
@@ -57,7 +57,14 @@ public partial class Webbing {
  }
  float spread,bias;
  float rearAt,frontAt;
- public void Stance(int foot,float travel,int pose,float dt){
+ public void Stance(int foot,float travel,int pose,float dt,bool shuffle=false){
+  contactWidth=ContactWidth(pose,shuffle);
+  if(shuffle&&foot!=0){
+   spread=.23f+.28f*Min(travel,1-travel);
+   foot=travel<.5f?foot:-foot;travel=0;
+   bias=MoveTowards(bias,foot,dt*16);
+   rearAt=s-spread;frontAt=s+spread;return;
+  }
   spread=MoveTowards(spread,pose==0?.23f:0,dt*1.5f);
   bias=MoveTowards(bias,pose==0?foot:0,dt*7);
   float support=foot==0?0:foot*(.23f-.46f*travel);
@@ -66,6 +73,7 @@ public partial class Webbing {
  }
  Support Contact()=>new Support(rearAt/dx,frontAt/dx,bias,n);
  public Vector3 Surface(float t){
+  if(d==null)return new Vector3(x,height,z+t);
   var p=new NodePair(Clamp(t,0,length)/dx,n);
   return new Vector3(x+p.Read(u),height-p.Read(d),z+t);
  }
@@ -102,6 +110,7 @@ public partial class Webbing {
  }
  public void Mount(float where,float halfStance=0){
   softTime=0;s=Clamp(where,.54f,limit);
+  strokeV=0;between=missed=false;contactWidth=.115f;
   spread=halfStance;bias=0;rearAt=s-spread;frontAt=s+spread;
   load=filteredForce=mass*g;Rest(load);Ready();
   drop=Contact().Read(d);
@@ -117,8 +126,10 @@ public partial class Webbing {
   Draw();
  }
  public float touchPeak {get;private set;}
+ bool elasticCatch;
  float retract=2.1f,extensionPower=1550f,softTime;
- public void Step(float dt,float extension,float lean,float retractSpeed=2.1f,float power=1550f){
+ public void Step(float dt,float extension,float lean,float retractSpeed=2.1f,float power=1550f,bool rebound=false){
+  elasticCatch=rebound;
   extensionPower=power;softTime=Max(0,softTime-dt);
   retract=retractSpeed;
   if(spread==0 && bias==0)rearAt=frontAt=s;
@@ -169,10 +180,19 @@ public partial class Webbing {
     float previousReach=reach;
     reach=MoveTowards(reach,extension,h*rate);
     vy-=h*g;
+    if(between){load=filteredForce=0;body+=h*vy;return;}
     float compression=height-p.Read(d)+reach-body;
     float relative=vy+p.Read(v);
     // Implicit compression damper. An extended leg never pulls on the webbing.
     float bottom=Max(0,Min(.135f,reach*.47f)-(body-height+p.Read(d)));
+    // Test the projected contact before applying any normal or lateral impulse.
+    if(!replica&&airborne&&vy<0&&compression<0&&compression>-.12f&&returnSpeed>0){
+     float delta=Clamp(x+p.Read(u)-riderX,-returnSpeed*h,returnSpeed*h);
+     delta=Clamp(delta,-.08f-alignment,.08f-alignment);
+     alignment+=delta;riderX+=delta;
+    }
+    if(!replica&&airborne&&compression>=0&&Outside(riderX-x-p.Read(u),contactWidth))missed=true;
+    if(missed){load=filteredForce=0;body+=h*vy;return;}
     float resistance=damping+Max(0,-relative)*230;
     load=compression<0?0:Clamp((leg*compression+bottom*90000-(resistance+h*leg)*relative)/
          (1+(resistance+h*leg)*h*inverse),0,2800+bottom*90000);
@@ -191,19 +211,31 @@ public partial class Webbing {
     }
     vy+=h*load/mass;
     // Absorb energy only during loaded upward travel, never in free flight.
-    if(blend>0&&vy>0&&load>0)vy/=1+h*blend*5f*Clamp01(load/(mass*g));
+    if(!elasticCatch&&blend>0&&vy>0&&load>0)vy/=1+h*blend*5f*Clamp01(load/(mass*g));
     body+=h*vy;
  }
  public float returnSpeed=4;
+ bool replica;
+ public bool missed {get;private set;}
+ float alignment,contactWidth=.115f;
+ // Include the webbing half width. Final approach correction is capped at eight centimetres.
+ public static float ContactWidth(int pose,bool sideways)=>pose==2?.235f:pose==1||sideways?.17f:.115f;
+ public static bool Outside(float lateral,float span)=>Abs(lateral)>span;
  public static float CenterStep(float x,float center,float speed,float dt)=>MoveTowards(x,center,speed*dt);
  void Finish(float dt){
   if(body<.09f){body=.09f;vy=Max(vy,0);}
-  if(!airborne&&clearance>.012f&&filteredForce<70){
-   airborne=true;airV=Clamp(footV*.23f,-.65f,.65f);
+  // While loaded, horizontal traction still acts through the planted foot.
+  // Once the hips outrun leg reach the foot can no longer carry load.
+  if(!airborne&&(clearance>.012f&&filteredForce<70||
+     Abs(riderX-x-side)>Min(.83f,reach+.25f)&&strokeV!=0&&vy>0)){
+
+   airborne=true;alignment=0;airV=strokeV+Clamp(footV*.23f,-.65f,.65f);strokeV=0;load=0;
   }
   if(airborne)riderX+=airV*dt;
+  if(missed)return;
   if(airborne&&load>20)airborne=false;
-  if(!airborne)riderX=CenterStep(riderX,x+side,returnSpeed,dt);
+  if(!airborne&&strokeV!=0)riderX+=strokeV*dt;
+  else if(!airborne)riderX=CenterStep(riderX,x+side,returnSpeed,dt);
  }
 
  readonly System.Collections.Generic.List<Webbing> people=new();
@@ -213,10 +245,11 @@ public partial class Webbing {
  public Webbing AddGuest(float where){
   // A shallow copy shares wave nodes but owns its contact state and centre of mass.
   var b=(Webbing)MemberwiseClone();
-  b.strip=null;b.level=0;b.ringing=false;
+  b.replica=true;b.strip=null;b.level=0;b.ringing=false;
   b.BeginRide(where);people.Add(b);return b;
  }
  public void BeginRide(float where){
+  strokeV=0;between=missed=false;contactWidth=.115f;
   softTime=0;ringing=false;s=where;rearAt=s-.23f;frontAt=s+.23f;spread=.23f;bias=0;
   reach=requested=neutral;leaning=0;airborne=false;
   feet=Contact();drop=feet.Read(d);side=feet.Read(u);
@@ -224,10 +257,11 @@ public partial class Webbing {
   vy=footV=airV=vx=speed=0;
  }
  public void RemoveGuest(Webbing b){people.Remove(b);}
- public void Request(float at,float target,float angle,int foot,float travel,int stance,float dt){
+ public void Request(float at,float target,float angle,int foot,float travel,int stance,float dt,bool shuffle=false,bool rebound=false){
+  elasticCatch=rebound;
   s=Clamp(at,.54f,length-.54f);requested=Clamp(target,.12f,1.12f);
   softTime=Max(0,softTime-dt);extensionPower=1550f;leaning=Clamp(angle,-.85f,.85f);retract=target<.4f?5:2.1f;
-  Stance(foot,travel,stance,dt);feet=Contact();drive=0;
+  Stance(foot,travel,stance,dt,shuffle);feet=Contact();drive=0;
  }
  void PushGuest(float h)=>Press(h,requested,leaning,feet,feet.Inv(n)*invMass+1/mass);
  void FinishGuest(float dt){

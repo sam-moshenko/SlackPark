@@ -37,8 +37,7 @@ public partial class Park {
   return src;
  }
  // All assets are exported as canonical little-endian PCM16 WAV.
- AudioClip SoundFile(string path){
-  var b=File.ReadAllBytes(path);
+ AudioClip SoundFile(string path,byte[] b){
   int c=b[22],rate=System.BitConverter.ToInt32(b,24);
   if((c!=1&&c!=2)||b[20]!=1||b[34]!=16||rate!=24000||
      System.BitConverter.ToInt32(b,40)!=b.Length-44)throw new InvalidDataException(path);
@@ -53,12 +52,22 @@ public partial class Park {
   if(!FindAnyObjectByType<AudioListener>())cam.gameObject.AddComponent<AudioListener>();
   for(int i=0;i<fx.Length;i++)fx[i]=Source("Park FX "+i);
   tune=Source("Music");wind=Source("Meadow");
+#if UNITY_WEBGL && !UNITY_EDITOR
+  // Web clips are part of the player data, including on an HTTP LAN preview.
+  foreach(var clip in Resources.LoadAll<AudioClip>("ParkWebSounds"))bank[clip.name]=clip;
+  Debug.Log($"Slack Park web audio: {bank.Count} clips");
+  StartLoops();
+#else
   string root=Path.Combine(Application.streamingAssetsPath,"Sound");
   if(!Directory.Exists(root)){Debug.LogWarning("Missing park sounds");return;}
   foreach(string path in Directory.GetFiles(root,"*.wav")){
-   try{var clip=SoundFile(path);bank[clip.name]=clip;}
+   try{var clip=SoundFile(path,File.ReadAllBytes(path));bank[clip.name]=clip;}
    catch(System.Exception e){Debug.LogWarning(e.Message);}
   }
+  StartLoops();
+#endif
+ }
+ void StartLoops(){
   ApplyMix();
   void Loop(AudioSource src,string name){
    if(!bank.TryGetValue(name,out var clip))return;

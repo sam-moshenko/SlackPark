@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using static UnityEngine.Vector3;
 using static UnityEngine.Mathf;
 using static Park;
@@ -10,6 +10,7 @@ public partial class Rider {
  int[] parents={-1,0,0,2,3,0,5,6,0,8,0,10,0,0,0};
 
  public Vector3 Center=>bones[0].position;
+ public Vector3 TorsoUp=>bones[0].up;
  public void Show(bool visible){for(int i=0;i<12;i++)bones[i].gameObject.SetActive(visible);}
  public Rider(string jersey=null){
   for(int i=0;i<15;i++){
@@ -25,6 +26,9 @@ public partial class Rider {
  readonly Vector3[] soles=new Vector3[2];
  float kneeBlend,visualArms,visualControl;
  bool posed;
+ public Vector3 HookKnee(int side)=>joints[side<0?3:6];
+ public float KneeGap(int side)=>Abs(joints[side<0?3:6].x-Center.x);
+ public float HookLength(int side){int i=side<0?2:5;return Max(bones[i].localScale.y,bones[i+1].localScale.y);}
  public Vector3 HookAnkle(int side)=>joints[side<0?4:7]+bones[side<0?4:7].up*.09f-bones[side<0?4:7].forward*.055f;
  public bool loose {get;private set;}
  public void Snap(){standing=0;gather=braceBlend=0;posed=false;kneeBlend=0;}
@@ -39,6 +43,8 @@ public partial class Rider {
  public float pumping,sideReach;
  public int hookSide=-1;
  public Webbing tape;
+ public readonly Webbing flightPlane=new Webbing();
+ public static float ChestFlex(float t)=>Lerp(1.90f,.20f,Pow(Clamp01(t),1.45f));
  public bool fromKnee; public float chill,hook,order;
  public float dual,looseFoot;
  // Shoe upper faces the shin, sole faces away from the leg.
@@ -46,8 +52,32 @@ public partial class Rider {
   Vector3 shin=(knee-ankle).normalized;
   return Quaternion.LookRotation(ProjectOnPlane(down,shin)-shin*.22f,shin);
  }
- public void Pose(Vector3 hip,Quaternion yaw,float tilt,float pitch,float arms,Vector3 leftFoot,Vector3 rightFoot,float kneel,float control=0,float lean=0,float gait=0,float lay=0,float seat=0,float foldOver=0,bool onLine=false,float simDt=0){
-  if(supported)Reset();
+ // The first contact is across the shin, knee wide and toes just past
+ // the opposite edge. Only turn the shin lengthwise as the torso rolls up.
+ void BackShin(Vector3 hip,Vector3 ahead,Vector3 outside,float roll,out Vector3 knee,out Vector3 ankle){
+  float turn=SmoothStep(0,1,roll);
+  float width=Lerp(.333f,.173f,turn*turn);
+  float along=Lerp(.694f,.04f,turn);
+  var rail=tape.Surface(tape.s+ahead.z*along);
+  var target=rail+outside*width+up*(tape.clearance+Lerp(.073f,.028f,turn));
+  // The hip moves forward first. Keep the knee ahead on the rail until
+  // the pelvis is high enough for the shin to turn under it.
+  float projection=Dot(target-hip,ahead);
+  float radial=ProjectOnPlane(target-hip,ahead).sqrMagnitude;
+  float reach=Sqrt(Max(0,.2116f-radial));
+  target+=ahead*(Max(0,reach-projection)*(1-SmoothStep(0,1,InverseLerp(.64f,1,roll))));
+  knee=hip+ClampMagnitude(target-hip,.46f);
+  float far=Lerp(.11f,.148f,turn);
+  float across=Dot(knee-rail,outside)+far;
+  float drop=Lerp(.086f,.123f,turn)+rail.y+tape.clearance-knee.y;
+  float trail=Sqrt(Max(.0025f,.2116f-across*across-drop*drop));
+  ankle=tape.Surface(knee.z-tape.z-ahead.z*trail)-outside*far+
+        up*(tape.clearance+Lerp(.086f,.123f,turn));
+  ankle=knee+ClampMagnitude(ankle-knee,.46f);
+ }
+ public void Pose(Vector3 hip,Quaternion yaw,float tilt,float pitch,float arms,Vector3 leftFoot,Vector3 rightFoot,float kneel,float control=0,float lean=0,float gait=0,float lay=0,float seat=0,float foldOver=0,bool onLine=false,float simDt=0,float hanging=0,int edgeSide=0){
+  if(supported&&onLine&&tape!=null)ReleaseShoulder(new Vector3(tape.riderX,tape.body,tape.z+tape.s));
+  else if(supported)Reset();
   if(gather<=0)BeginAirBlend(false);else airRig=false;
   float dt=simDt>0?simDt:Time.deltaTime;
   float ease=posed?1-Exp(-32*dt):1;
@@ -140,13 +170,30 @@ public partial class Rider {
      Vector3 end=k+Lift(thigh+.16f+1.53f*flex)*.45f;
      Quaternion boot=Quaternion.LookRotation(Cross(r,k-end),k-end);
      float caught=sign==hookSide?hook:0;
-     var lockK=a+axisF*.36f+up*.245f+axisR*sign*.058f;
-     var lockEnd=tape.Surface(tape.s+axisF.z*.54f)-axisR*sign*.11f+up*(.084f+tape.clearance);
+     var outside=axisR*sign;
+     BackShin(a,axisF,outside,0,out var lockK,out var lockEnd);
      var heel=tape.Surface(tape.s+f.z*(sign<0?1.024f:1.223f))+up*(.113f+tape.clearance);
      var restKnee=(a+heel)*.5f+up*(sign<0?.181f:.045f)+r*sign*.06f;
-     k+=(lockK-k)*caught+(restKnee-k)*chill;
-     end+=(lockEnd-end)*caught+(heel-end)*chill;
-     boot=Quaternion.Slerp(boot,HookBoot(lockK,lockEnd),caught);
+     if(caught>0){
+      // Swing the whole leg out first. Sweep the heel round the outside of
+      // the knee and only bring it across once the thigh is already open.
+      float t=SmoothStep(0,1,caught);
+      float heelTime=SmoothStep(0,1,InverseLerp(.12f,1,caught));
+      var open=outside*.84f+axisF*.38f+up*.32f;
+      var sweep=axisF*.94f+outside*1.09f+up*.42f;
+      Vector3 Arc(Vector3 start,Vector3 mid,Vector3 finish,float u){
+       return Lerp(Lerp(start,mid,u),Lerp(mid,finish,u),u).normalized;
+      }
+      var femur=Arc((k-a).normalized,open,(lockK-a).normalized,t);
+      var shin=Slerp(Slerp((end-k).normalized,sweep.normalized,heelTime),
+                     Slerp(sweep.normalized,(lockEnd-lockK).normalized,heelTime),heelTime);
+      k=a+femur*Lerp(.45f,Distance(a,lockK),t);
+      end=k+shin*Lerp(.45f,Distance(lockK,lockEnd),heelTime);
+      boot=Quaternion.Slerp(boot,HookBoot(lockK,lockEnd),heelTime);
+      // Keep the sole on the distal side of the moving shin throughout.
+      boot=Quaternion.FromToRotation(boot*up,-shin)*boot;
+     }
+     k=Lerp(k,restKnee,chill);end=Lerp(end,heel,chill);
      boot=Quaternion.Slerp(boot,baseRot*Quaternion.Euler(-81,0,0),chill);
      knee=Lerp(knee,k,back);b=Lerp(b,end,back);
      shoe=Quaternion.Slerp(shoe,boot,back);
@@ -175,7 +222,8 @@ public partial class Rider {
      // kicking back, and unfolds forwards when rolling onto the back.
      float progress=SmoothStep(0,1,bed);
      float upper=lay>0?Lerp(1.37f,-1.81f,progress):Lerp(1.37f,2.93f,progress);
-     float lower=lay>0?Lerp(-.53f,-2.01f,progress):Lerp(-.53f,2.77f,progress);
+     // Interpolate knee flexion independently of the sweeping thigh.
+     float lower=lay>0?upper-ChestFlex(bed):Lerp(-.53f,2.77f,progress);
      lower=Min(lower,upper-.12f);
      Vector3 Segment(float radians,float width)=>
       (f*Sin(radians)+down*Cos(radians)+outside*width).normalized*.455f;
@@ -198,19 +246,8 @@ public partial class Rider {
      b+=outside*Max(0,.235f*arc-Dot(b-hip,outside));
      knee.y=Max(knee.y,.085f);b.y=Max(b.y,.105f);
     }else if(lay<0){
-     // Slide the hooked ankle along its own edge, in either direction.
-     // The knee stays on the other side even as the hip passes above it.
-     float phase=SmoothStep(0,1,bed);
-     float dir=Sign(f.z);
-     var toeRail=tape.Surface(tape.s+dir*Lerp(-.296f,.54f,phase));
-     var kneeRail=tape.Surface(tape.s+dir*Lerp(.04f,.68f,phase));
-     var slide=toeRail-outside*Lerp(.148f,.11f,phase)
-       +up*(tape.clearance+Lerp(.123f,.084f,phase));
-     var bent=kneeRail+outside*Lerp(.173f,.16f,phase);
-     bent.y=Lerp(tape.Y+tape.clearance+.028f,a.y+.245f,phase);
-     float retain=SmoothStep(0,1,hook);
-     b=Lerp(b,slide,retain);knee=Lerp(knee,bent,retain);
-     shoe=Quaternion.Slerp(shoe,HookBoot(bent,slide),retain);
+     BackShin(a,forward*Sign(f.z),outside,1-bed,out knee,out b);
+     shoe=HookBoot(knee,b);
     }else{
      knee+=outside*.085f*arc;
     }
@@ -218,6 +255,44 @@ public partial class Rider {
    if(onLine&&seat>0&&bed<1){
     float kick=seat*(1-bed)*pumping;
     b+=up*(kick>0?.28f:.06f)*kick;knee+=up*.115f*kick;
+   }
+   if(onLine&&hanging>0){
+    // Open the thighs before lowering the shins. Reverse this arc on exit.
+    bool split=edgeSide==0;
+    float lift=Sin(PI*hanging);
+    var outside=r*(split?sign:edgeSide);
+    bool nearLeg=sign==-edgeSide;
+    float kick=pumping;
+    // Shoulders span the tape. The inside thigh crosses above it before the shin drops.
+    // Specify the vertical component directly so both strokes give the same 2:1 travel.
+    float rise=nearLeg?.055f+.15f*kick:-.311f+.30f*kick;
+    var thigh=split?(f*.58f+outside*.27f+up*(-.73f+kick*.54f+control*sign*.11f)).normalized:
+     (f*.38f+outside*(nearLeg?.24f:.16f)).normalized*Sqrt(1-rise*rise)+up*rise;
+    var shin=split?(-up+f*(-.35f+.46f*kick)-outside*.08f).normalized:
+     (-up+f*(nearLeg?-.38f:-.22f)-outside*.026f).normalized;
+    var k=a+.46f*thigh;
+    var end=k+.46f*shin;
+    end.y=Max(.115f,end.y);
+    b=Lerp(b,end,hanging)+outside*.19f*lift;
+    var rail=tape.Surface(b.z-tape.z);
+    if(Abs(b.x-rail.x)<.115f)b.y=Max(b.y,rail.y+.10f);
+    // Recover two constant-length segments around a continuous knee guide.
+    var legSpan=b-a;
+    var guide=Lerp(knee,k,hanging)+outside*.13f*lift;
+    var poleDir=ProjectOnPlane(guide-a,legSpan);
+    if(poleDir.sqrMagnitude<.0001f)poleDir=ProjectOnPlane(f+outside*.25f,legSpan);
+    var solved=a+legSpan*.5f+poleDir.normalized*Sqrt(Max(0,.2116f-legSpan.sqrMagnitude*.25f));
+    knee=Lerp(guide,solved,Min(1,4*hanging));
+    shoe=Quaternion.Slerp(shoe,yaw*Quaternion.Euler(24-(split?18:nearLeg?7:14)*kick,split?sign*20:edgeSide*8,0),hanging);
+   }
+   if(onLine&&sign==hookSide&&(lay>0||kneel>0&&bed==0)){
+    // Lift the shin off the rail if the pelvis outruns a travelling wave.
+    float arc=fromKnee?Sin(PI*Clamp01(lay)):0;
+    Vector3 hop=up*(.105f*arc+Max(0,a.y-knee.y-.405f));
+    knee+=hop;b+=hop;
+    knee=a+ClampMagnitude(knee-a,.46f);
+    b=knee+ClampMagnitude(b-knee,.46f);
+    if(lay>0)shoe=Quaternion.Slerp(shoe,HookBoot(knee,b),fromKnee?1:lay);
    }
    Bone(i,a,knee,.155f,.166f,r);Bone(i+1,knee,b,.12f,.126f,r);
    Vector3 toe=shoe*forward,normal=shoe*up;

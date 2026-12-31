@@ -1,4 +1,4 @@
-#if SLACK_RELAY
+﻿#if SLACK_RELAY
 using System;
 using System.Net;
 using UnityEngine;
@@ -14,6 +14,11 @@ using Unity.Networking.Transport.Relay;
 public partial class Park {
  NetworkManager net;
  UnityTransport transport;
+#if UNITY_WEBGL && !UNITY_EDITOR
+ const string RelayProtocol="wss";
+#else
+ const string RelayProtocol="dtls";
+#endif
  bool internet,changing;
 
  int generation;
@@ -31,6 +36,7 @@ public partial class Park {
     var root=new GameObject("SlackPark Session");
     net=root.AddComponent<NetworkManager>();
     transport=root.AddComponent<UnityTransport>();
+    transport.UseWebSockets=RelayProtocol=="wss";
     net.NetworkConfig=new NetworkConfig{NetworkTransport=transport,EnableSceneManagement=false};
    }
    while(net.ShutdownInProgress)await System.Threading.Tasks.Task.Yield();
@@ -41,13 +47,13 @@ public partial class Park {
     var allocation=await RelayService.Instance.CreateAllocationAsync(3);
     string id=await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
     if(attempt!=generation||!this)return;
-    transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation,"dtls"));
+    transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation,RelayProtocol));
     if(!net.StartHost())throw new InvalidOperationException();
     code=id;notice="Интернет-лобби создано";
    }else{
     var allocation=await RelayService.Instance.JoinAllocationAsync(join);
     if(attempt!=generation||!this)return;
-    transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation,"dtls"));
+    transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation,RelayProtocol));
     if(!net.StartClient())throw new InvalidOperationException();
     foreach(var b in helpers)b.Hide();
     guest=joining=true;endpoint=RelayPeer;session=Nonce();received=Time.realtimeSinceStartup;
@@ -57,7 +63,7 @@ public partial class Park {
    net.CustomMessagingManager.OnUnnamedMessage+=ReceiveRelay;
   }catch(Exception error){
    if(attempt!=generation||!this)return;
-   if(relayTest)Debug.LogException(error);else Debug.LogWarning(error.Message);StopRelay();NewRoom();notice="Relay недоступен. Работает LAN / VPN.";
+   if(relayTest)Debug.LogException(error);else Debug.LogWarning(error.Message);StopRelay();NewRoom();notice=socket==null?"Relay недоступен. Можно играть с ботами.":"Relay недоступен. Работает LAN / VPN.";
   }finally{if(attempt==generation)changing=false;}
  }
  void ReceiveRelay(ulong id,FastBufferReader reader){

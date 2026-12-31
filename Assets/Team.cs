@@ -46,6 +46,7 @@ public partial class Park {
    }
    move=m;
   }
+  float smoothStep;
   public Vector3 rendered;
   public void Draw(){
    if(down||round<0)return;
@@ -53,6 +54,7 @@ public partial class Park {
    if(body==null){
     var f=move;
     rendered=Distance(rendered,f.position)>2?f.position:Lerp(rendered,f.position,1-Exp(-20*Time.deltaTime));
+    f.gait=smoothStep=Lerp(smoothStep,f.gait,1-Exp(-42*Time.deltaTime));
     f.position=rendered;f.Render(avatar,null);
    }else move.Render(avatar,body);
   }
@@ -130,7 +132,7 @@ public partial class Park {
     b.stress=Max(0,b.stress+work/570f+dt*(Abs(owner.angle)*1.46f-.14f-b.stress*.16f));
    }
    if(phase==2&&(Abs(b.lean)>.8f||b.stress>.8f+.41f*mode)&&b.body.load>80&&b.age>1){
-    if(game==1){scores[4+i]--;b.age=0;b.move.lane=-1;}
+    if(game==1){scores[4+i]--;if(roomTest)botTestFalls++;botFlight[i]=0;b.age=0;b.move.lane=-1;}
     b.Drop();continue;
    }
    b.move=m;m.Apply(b.body,dt);
@@ -144,7 +146,7 @@ public partial class Park {
    var l=m.lane<0?null:lines[m.lane];
    if(l!=null){
     m.at=Clamp(m.at,.54f,l.length-.54f);
-    if(peer.source==l&&peer.round==m.round)m.at=MoveTowards(peer.body.s,m.at,dt*3);
+    if(peer.source==l&&peer.round==m.round)m.at=MoveTowards(peer.body.s,m.at,dt*(m.lift>.01f?10:3));
    }
    peer.Attach(l,m,0);
    if(l!=null){m.Apply(peer.body,dt);if(guest&&latest!=peer.syncFrame){peer.syncFrame=latest;peer.body.Reconcile(m.height,m.velocity);}}

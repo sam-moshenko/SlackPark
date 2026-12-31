@@ -1,9 +1,10 @@
-﻿using UnityEngine;
+using UnityEngine;
 using System.IO;
 using static UnityEngine.Mathf;
 public partial class Park {
  [System.Serializable] class Options {
-  public int version=1;
+  public int version=2,trickPool=1;
+  public float along,across;
   public float noise=2,lossRate=3,assist=1,azimuth,elevation=8,distance=4;
   public bool hints=true,quiet,hideLineBar;
  }
@@ -31,7 +32,7 @@ public partial class Park {
   bool ok;
   if(!read){
    Mount(lines[12],10,-1);RotateCamera(32,-7,true);zoom=5.5f;
-   gust=13;loss=9;recenter=.35f;muted=true;help=false;hideLineBar=true;
+   jumpAlong=1.23f;jumpAcross=2.11f;gust=13;loss=9;recenter=.35f;muted=true;help=false;hideLineBar=true;
    ok=WriteOptions(paths)&&WriteOptions(paths);
   }else{
    ok=ReadOptions(paths);
@@ -39,6 +40,7 @@ public partial class Park {
    ok&=Abs(DeltaAngle(orbit,64))<.01f&&viewPitch==22&&zoom==5.5f;
    Mount(lines[12],10,-1);
    ok&=Abs(DeltaAngle(orbit,244))<.01f&&viewPitch==22;
+   ok&=Approximately(jumpAlong,1.23f)&&Approximately(jumpAcross,2.11f);
    ok&=gust==13&&loss==9&&Approximately(recenter,.35f)&&muted&&!help&&hideLineBar;
    spinDir=1;MousePitch(40,5);ok&=Approximately(steer,.74f);ClearSpin();
    ok&=Approximately(Webbing.CenterStep(.5f,0,0,.05f),.5f)
@@ -51,7 +53,7 @@ public partial class Park {
  string[] SettingsPaths()=>new[]{Path.Combine(Application.persistentDataPath,"park-settings.json"),
     Path.Combine(Application.dataPath,"..","park-settings.json")};
  bool WriteOptions(string[] paths){
-  var o=new Options{noise=gust,lossRate=loss,assist=recenter,azimuth=orbitOffset,elevation=linePitch,
+  var o=new Options{along=jumpAlong,across=jumpAcross,trickPool=pool,noise=gust,lossRate=loss,assist=recenter,azimuth=orbitOffset,elevation=linePitch,
    distance=zoom,hints=help,quiet=muted,hideLineBar=this.hideLineBar};
   foreach(var path in paths){
    try{
@@ -68,8 +70,11 @@ public partial class Park {
    try{
     if(!File.Exists(path))continue;
     var o=JsonUtility.FromJson<Options>(File.ReadAllText(path));
-    if(o==null||o.version!=1||!float.IsFinite(o.noise+o.lossRate+o.assist+o.azimuth+o.elevation+o.distance))continue;
-    gust=Clamp(o.noise,0,20);loss=Clamp(o.lossRate,.4f,30);recenter=Clamp(o.assist,0,2);
+    if(o==null||(o.version!=1&&o.version!=2)||!float.IsFinite(o.noise+o.lossRate+o.assist+o.azimuth+o.elevation+o.distance))continue;
+    if(o.version==2&&float.IsFinite(o.along+o.across)){
+     jumpAlong=Clamp(o.along,0,3);jumpAcross=Clamp(o.across,0,3);
+    }
+    pool=ValidPool(o.trickPool);gust=Clamp(o.noise,0,20);loss=Clamp(o.lossRate,.4f,30);recenter=Clamp(o.assist,0,2);
     orbitOffset=DeltaAngle(0,o.azimuth);linePitch=Clamp(o.elevation,4,58);zoom=Clamp(o.distance,2.2f,8);
     hideLineBar=o.hideLineBar;help=o.hints;muted=o.quiet;SetLineView();return true;
    }catch(System.Exception e){Debug.LogWarning(e.Message);}

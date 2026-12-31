@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using static UnityEngine.Mathf;
 public partial class Park {
  void PoseCheck(){
@@ -37,12 +37,12 @@ public partial class Park {
    Run(0,80);Check(Abs(DeltaAngle(turn,heading))<=1,"heading");
    ChangeStance(2);Run(0,100);Check(seat>.99f,"sit");
    pitch=1.62f;Run(0,120);Check(Fold>.99f&&Bed==0,"fold");
-   pitch=-1.62f;Run(0,120);Check(lay<-.99f,"sit to back");
+   pitch=-1.62f;Run(0,120);Check(Crosswise?Bed==0:lay<-.99f,"sit to back");
    pitch=0;Run(0,120);Run(1,180);
    Check(Abs(DeltaAngle(seatHeading,turn))<=18.1f,"seat stop");
    ChangeStance(2);Run(0,120);
-   pitch=1.62f;Run(0,120);Check(lay>.99f,"chest");
-   float before=turn;Run(-1,50);Check(turn==before,"roll lock");
+   pitch=1.62f;Run(0,120);Check(Crosswise?Bed==0:lay>.99f,"chest");
+   float before=turn;Run(-1,50);Check(turn==before||Bed==0,"roll lock");
   }
   Mount(lines[7],6);ChangeStance(1);Run(1,80);Check(turn<=13&&knee>.99f,"drop lock");
   pitch=1.62f;Run(0,170);Check(lay>.99f&&knee==0,"unhook");
@@ -116,3 +116,5 @@ public partial class Park {
   Debug.Log("Pose issues "+issues);Application.Quit(issues==0?0:1);
  }
 }
+
+

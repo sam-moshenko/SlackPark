@@ -1,0 +1,47 @@
+#pad{--s:clamp(43px,min(8vw,13dvh),68px);position:fixed;inset:0;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;color:white;z-index:3}
+#pad[hidden],#pad.fold .padgroup{display:none}
+#pad nav,#pad .padgroup{position:absolute;display:flex;gap:5px}
+#pad button{pointer-events:auto;touch-action:none;background:#0a303edb;color:#fff6df;border:1px solid #fff5;border-radius:14px;width:var(--s);height:var(--s);padding:0;font:700 15px system-ui;margin:0;box-shadow:0 2px 4px #102e3938;display:grid;place-content:center;gap:1px;-webkit-tap-highlight-color:transparent}
+#pad button small{margin:0;color:#a9e6d7;line-height:1.05;font:600 clamp(10px,1.4vw,13px) system-ui}
+#pad nav{right:max(9px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));justify-content:flex-end}
+#pad nav button{border-radius:11px;height:39px;min-width:40px;width:auto;padding:0 9px;font-size:13px}
+#pad .padgroup{bottom:max(13px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,var(--s))}
+#pad .left{left:max(12px,env(safe-area-inset-left))}
+#pad .right{right:max(12px,env(safe-area-inset-right))}
+#pad .warm{background:#ffbd4deb;color:#102e39}
+#pad .warm small{color:inherit}
+#pad .wide{width:auto;grid-column:span 2}
+#pad .combo{font-size:12px;color:#b2f6e2;height:calc(var(--s)*.83)}
+#pad button.active{background:#a0f2da;color:#103848;transform:scale(.94);border-color:white}
+#pad button.active small{color:inherit}
+#pad.fold .padgroup,#pad.fold nav button:not([data-action]):not([data-keys="Tab"]){display:none}
+#pad output{position:absolute;top:22%;left:50%;transform:translateX(-50%);background:#102e39de;color:#fff6df;padding:8px 14px;border-radius:12px;font-size:13px;max-width:72%;text-align:center}
+#pad output:empty{display:none}
+body.mobile,body.mobile canvas{touch-action:none;overscroll-behavior:none}
+body.mobile main{touch-action:pan-y;display:block;padding:8px 0}
+body.mobile main[hidden]{display:none}
+body.mobile section{margin:5vh auto;max-width:min(78vw,480px);padding:20px}
+body.mobile h1{margin:0 0 12px}
+@media(orientation:portrait){
+ #pad{--s:clamp(41px,12.6vw,62px)}
+ #pad nav{top:max(52px,env(safe-area-inset-top));gap:4px}
+ #pad nav button{font-size:12px;padding:0 6px;min-width:34px}
+}
+@media(max-height:490px){
+ body.mobile section{margin:0 auto;padding:12px 19px}
+ body.mobile h1{font-size:25px;margin-bottom:4px}
+ body.mobile section p,body.mobile section small{font-size:13px;line-height:1.3;margin:5px 0}
+ body.mobile section button{padding:10px;margin-top:6px}
+}
+
+@media(orientation:portrait) and (max-width:440px){
+ #pad nav{max-width:calc(100vw - 16px);flex-wrap:wrap;right:8px}
+ #pad nav button{font-size:11px;min-width:30px;padding:0 4px}
+}
+#pad .voice{position:absolute;display:flex;gap:6px;right:max(9px,env(safe-area-inset-right));top:calc(max(8px,env(safe-area-inset-top)) + 45px)}
+#pad .voice[hidden],#pad .voice button[hidden],#pad.fold .voice{display:none}
+#pad .voice button{font-size:12px;height:40px;width:auto;padding:0 10px}
+@media(orientation:portrait){#pad .voice{top:143px}}
+
+body.mobile input,body.mobile textarea,body.mobile select{font-size:18px!important}
+#pad .voice button[aria-pressed=true]{background:#ad3327;color:white}

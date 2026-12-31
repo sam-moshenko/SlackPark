@@ -8,6 +8,17 @@ public partial class Park {
  static readonly string[] games={"Последний на стропе","Гонка трюков"};
  int phase,leader=-1,roster,alive,match,game,cpu,botMode=2,winner=-1;
  float timer,gust=2,loss=3;
+ const int EasyPool=1,HardPool=2;
+ int pool=EasyPool,cupPool=EasyPool;
+ static int ValidPool(int mask)=>mask>=1&&mask<=3?mask:EasyPool;
+ float cupGust=2,cupLoss=3,cupAssist=1;
+ static void WriteLevel(BinaryWriter w,float noise,float speed,float assist){
+  w.Write(noise);w.Write(speed);w.Write(assist);
+ }
+ static void ReadLevel(BinaryReader r,out float noise,out float speed,out float assist){
+  noise=r.ReadSingle();speed=r.ReadSingle();assist=r.ReadSingle();
+  if(!(noise>=0&&noise<=20&&speed>=.4f&&speed<=30&&assist>=0&&assist<=2))throw new InvalidDataException();
+ }
  bool InRound=>phase!=0&&(roster&(1<<me))!=0;
  readonly int[] orderIn=new int[4],scores=new int[7];
 
@@ -31,9 +42,25 @@ public partial class Park {
   if(phase>0)alive&=~(1<<id);
   orderIn[id]=processed[id]=0;
  }
- void WriteRequest(BinaryWriter w){w.Write(request);w.Write((byte)action);w.Write(retired);w.Write((byte)match);w.Write(enteredMatch==match?localFalls:0);}
+ // Optional packet tail keeps the pose and wave layout unchanged.
+ void WriteDrive(BinaryWriter w,bool local){
+  w.Write(local?jumpAlong:cupAlong);w.Write(local?jumpAcross:cupAcross);
+ }
+ static void ReadDrive(BinaryReader r,out float along,out float across){
+  along=across=0;
+  if(r.BaseStream.Length-r.BaseStream.Position<8)return;
+  along=r.ReadSingle();across=r.ReadSingle();
+  if(!(along>=0&&along<=3&&across>=0&&across<=3))throw new InvalidDataException();
+ }
+ void WriteRequest(BinaryWriter w){w.Write(request);w.Write((byte)action);w.Write(retired);w.Write((byte)match);w.Write(enteredMatch==match?localFalls:0);WriteLevel(w,gust,loss,recenter);w.Write((byte)pool);WriteDrive(w,true);}
  void ReadRequest(BinaryReader r,int id){
   int seq=r.ReadInt32();int cmd=r.ReadByte();bool quit=r.ReadBoolean();int round=r.ReadByte();int count=r.ReadInt32();
+  ReadLevel(r,out float noise,out float speed,out float assist);
+  int selected=ValidPool(r.ReadByte());
+  ReadDrive(r,out float along,out float across);
+  if(phase==0&&id==leader&&framesNet[id].lane<0&&Inside(framesNet[id].position)){
+   cupGust=noise;cupLoss=speed;cupAssist=assist;cupPool=selected;cupAlong=along;cupAcross=across;
+  }
   if(game==1&&phase==2&&round==match&&(alive&(1<<id))!=0&&count>falls[id]&&count<=1+roundClock/1.39f){
    scores[id]-=count-falls[id];falls[id]=count;
   }
@@ -54,6 +81,7 @@ public partial class Park {
   if(cmd==4)cpu=Max(0,cpu-1);
   if(cmd==5)botMode=botMode%4+1;
   if(cmd!=6||CountBits(roster)+cpu<2||leader<0)return;
+  if(leader==me){cupGust=gust;cupLoss=loss;cupAssist=recenter;cupPool=pool;cupAlong=jumpAlong;cupAcross=jumpAcross;}
   phase=1;match=(match+1)%256;timer=3;winner=-1;
   alive=roster|(((1<<cpu)-1)<<4);
   System.Array.Clear(falls,0,falls.Length);System.Array.Clear(scores,0,scores.Length);award=-1;roundClock=taskTime=0;
@@ -63,6 +91,9 @@ public partial class Park {
   w.Write((byte)phase);w.Write((sbyte)leader);w.Write((byte)roster);w.Write((byte)alive);
   w.Write((byte)match);w.Write((byte)game);w.Write((byte)cpu);w.Write((byte)botMode);
   w.Write((sbyte)winner);w.Write(timer);w.Write((byte)trick);w.Write((sbyte)award);w.Write(roundClock);w.Write(taskTime);
+  if(phase==0&&leader==me)WriteLevel(w,gust,loss,recenter);else WriteLevel(w,cupGust,cupLoss,cupAssist);
+  w.Write((byte)(phase==0&&leader==me?pool:cupPool));
+  w.Write((byte)comboMask);
   foreach(var v in scores)w.Write(v);
   foreach(var v in processed)w.Write(v);
  }
@@ -73,6 +104,8 @@ public partial class Park {
   if(target>=tricks.Length||who>6||who< -1)throw new InvalidDataException();
   trick=target;award=who;roundClock=r.ReadSingle();taskTime=r.ReadSingle();
   if(p>3||captain< -1||captain>3||mask>15||playing>127||g>1||bots>3||kind<1||kind>4||win>6||!(Abs(left)<100))throw new InvalidDataException();
+  ReadLevel(r,out cupGust,out cupLoss,out cupAssist);
+  cupPool=ValidPool(r.ReadByte());comboMask=r.ReadByte()&127;
   if(InRound&&p==0)ReturnToPark();
   phase=p;leader=captain;roster=mask;alive=playing;match=id;game=g;cpu=bots;botMode=kind;winner=win;timer=left;
   for(int i=0;i<7;i++)scores[i]=r.ReadInt32();
@@ -134,9 +167,9 @@ public partial class Park {
   Debug.Log($"Cup result {match} winner {winner} scores {string.Join(",",scores)}");
  }
  bool ContestInput(){
-  if(phase!=0&&menu==3)Menu(0);
+  if(phase!=0&&(menu==3||menu==6))Menu(0);
   if(AtBoard&&phase==0&&menu==0&&Input.GetKeyDown(KeyCode.G))Menu(3);
-  if(menu==3&&(!AtBoard||phase!=0))Menu(0);
+  if((menu==3||menu==6)&&(!AtBoard||phase!=0))Menu(0);
   return InRound&&phase==1;
  }
  void BuildBoard(){

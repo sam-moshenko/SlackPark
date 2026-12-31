@@ -15,6 +15,15 @@ public partial class Park {
  float startedMic;
  uint voiceSeq;
  bool muted,micError;
+ string VoiceHelp=>muted?"M   Включить голос":noWebMic?"Микрофон · нужен HTTPS и доступ":"V   Микр. вкл/выкл   ·   M   Звук";
+ bool noWebMic=false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+ [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ParkVoiceState(int mode,float volume);
+ [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ParkMic(int action,[System.Runtime.InteropServices.Out] byte[] data);
+ [System.Runtime.InteropServices.DllImport("__Internal")] static extern void ParkSpeech(int id,byte[] data);
+
+ int webStatus;
+#endif
  // The audio thread only consumes floats. Keep a short cushion against packet jitter.
  class Speaker {
   readonly float[] ring=new float[Rate/4];
@@ -50,13 +59,21 @@ public partial class Park {
   }
  }
  void ClearVoice(int id){
+#if UNITY_WEBGL && !UNITY_EDITOR
+  ParkSpeech(id,null);
+#endif
   lastVoice[id]=0;heard[id]=0;
   var s=speakers[id];speakers[id]=null;
   if(s!=null)completedSamples+=s.played;
  }
  void StopMic(){
+#if UNITY_WEBGL && !UNITY_EDITOR
+  ParkMic(0,speech);
+  webStatus=0;
+#else
   if(!mic)return;
   Microphone.End(null);Destroy(mic);mic=null;
+#endif
  }
  void OnApplicationFocus(bool focus){if(!focus){StopMic();FlushOptions();}}
  void ResetVoice(){StopMic();for(int i=0;i<4;i++)ClearVoice(i);}
@@ -65,10 +82,26 @@ public partial class Park {
    muted=!muted;ChangedOptions();
    if(muted)ResetVoice();
   }
-  if(!connected||muted||menu!=0||!Application.isFocused||!Input.GetKey(KeyCode.V)){
-   StopMic();micError=false;return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+  noWebMic=ParkVoiceState(!connected?0:muted?2:menu!=0?3:1,mix[0]*mix[4]*.72f)==0;
+#endif
+  if(!connected||muted||menu!=0||!Application.isFocused){
+   if(mic)StopMic();
+   micError=false;return;
   }
-  if(micError)return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+  // Browser user gestures own the toggle. Never restart a stopped stream from a key poll.
+  if(noWebMic)return;
+  for(int frame=0;frame<5;frame++){
+   webStatus=ParkMic(2,speech);
+   if(webStatus!=3){micError=webStatus<0;break;}
+   RouteVoice(me,speech);
+  }
+#else
+  if(Input.GetKeyDown(KeyCode.V)){
+   if(mic){StopMic();micError=false;return;}
+   micError=false;
+  }else if(!mic)return;
   try{
    if(!mic){
     if(Microphone.devices.Length==0){micError=true;return;}
@@ -86,6 +119,7 @@ public partial class Park {
     EncodeVoice(micData,speech);RouteVoice(me,speech);
    }
   }catch(System.Exception ex){StopMic();micError=true;Debug.LogWarning(ex.Message);}
+#endif
  }
  static void EncodeVoice(float[] samples,byte[] data){
   for(int i=0;i<Chunk;i++){
@@ -134,6 +168,9 @@ public partial class Park {
   PlayVoice(id,data);
  }
  void PlayVoice(int id,byte[] data){
+#if UNITY_WEBGL && !UNITY_EDITOR
+  ParkSpeech(id,data);
+#else
   if(speakers[id]==null){
    if(!FindAnyObjectByType<AudioListener>())cam.gameObject.AddComponent<AudioListener>();
    speakers[id]=new Speaker();
@@ -144,11 +181,16 @@ public partial class Park {
    }
   }
   speakers[id].Push(data);
+#endif
  }
  void VoiceHUD(Color panel){
-  string status=muted?"M   Включить голос":micError?"Микрофон недоступен":mic?"Говоришь":"V   Говорить   ·   M   Выкл.";
+  bool talking=mic;
+#if UNITY_WEBGL && !UNITY_EDITOR
+  talking=webStatus>=2;
+#endif
+  string status=muted?"M   Включить голос":micError?"Микрофон недоступен":talking?"● Микрофон вкл. · V выкл.":noWebMic?"Приём · микр. нужен HTTPS":"V   Вкл. микрофон";
   Tile(28,108,244,34,panel);
-  Type(40,108,224,34,status,15,mic?sunlit:paper,true);
+  Type(40,108,224,34,status,15,talking?sunlit:paper,true);
   int y=146;
   for(int i=0;i<4;i++)if(heard[i]>Time.unscaledTime){
    Tile(28,y,190,30,panel);Type(40,y,170,30,NameOf(i)+" говорит",15,sea,true);y+=34;
